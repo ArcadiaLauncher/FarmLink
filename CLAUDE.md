@@ -1,0 +1,28 @@
+# FarmLink: instructions for AI assistants
+
+A SMAPI mod for Stardew Valley. Two copies of the game run on the host's PC, and one of them is streamed to a friend's Xbox. Read `SPEC.md` for the goal and what's next, and `docs/decisions.md` before changing how it works.
+
+## Stack
+Stardew Valley 1.6.15 (.NET 6, MonoGame DesktopGL, SDL 2.30.9), SMAPI 4.5.2, Harmony. C# 12, Python 3.10+ for the tools.
+
+## Commands
+- Build: `python tools/build.py`
+- Test: `python tools/test.py`, or single groups such as `python tools/test.py controllers lag`. Opens two game windows.
+- Sunshine's settings: change them in `src/FarmLink.Starter/Sunshine/`, install with `python tools/build.py --install`, then click "Set up again" in the app. Windows asks the user for permission.
+- Pictures and font: `python tools/font.py` and `python tools/art.py`, which needs Pillow. Never edit the files in `website/img` and `website/fonts` by hand.
+- Website: plain files in `website/`. Vercel publishes every push to `main`.
+- Release: `python tools/build.py --package`, then upload `test-run/FarmLink.zip` to a new GitHub release. The website links to that file name.
+- Look around by hand: `python tools/game.py prepare`, then `start host`, `start friend`, `friend state`, `friend tap a`, `stop`.
+
+## Rules
+- One change to the game per file in `src/FarmLink/Patches/`, with the reason in its summary.
+- FarmLink must do nothing when the game is started without its switches.
+- The friend's copy closes if a patch fails. A half-separated copy could move the host's mouse.
+- Test only on the farm in `test-run/`. Never open or write to the farms in `%APPDATA%\StardewValley`.
+- Don't open game windows while a game with anti-cheat is open. `no_protected_game()` in `tools/common.py` checks for the common ones.
+- The tools keep every process off the processors in `tools/machine.json`, because they calculate wrongly. Keep it that way.
+- This repository is public: no names, addresses or paths of anybody's PC. They belong in `tools/machine.json`.
+- Nothing from the game's own pictures, fonts or logo (D-012).
+- Nothing personal in the manifest: SMAPI can send mod names to its update server.
+- Building must not need downloads: reference the game's own files, no NuGet packages.
+- Player-visible changes get a line in `CHANGELOG.md`.

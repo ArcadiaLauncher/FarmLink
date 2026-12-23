@@ -1,0 +1,161 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.ServiceProcess;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+namespace FarmLink.Starter;
+
+/// <summary>Gives Sunshine, the streaming program, the settings that FarmLink needs, and knows whether it has them.</summary>
+internal static class StreamSetup
+{
+    public const string SteamSpeakers = "Steam Streaming Speakers"; // an output that nobody hears on the PC
+    private const string Service = "SunshineService", ControllerDriver = "ViGEmBus", Backup = ".before-farmlink", FolderSwitch = "--folder=";
+    private static readonly TimeSpan ServiceLimit = TimeSpan.FromSeconds(60), ScreensLimit = TimeSpan.FromSeconds(60);
+    private static readonly UTF8Encoding NoMark = new(false);
+
+    public static readonly string Folder = Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Sunshine", "config");
+
+    public static bool IsInstalled => StateOf(Service) != null && StateOf(ControllerDriver, driver: true) != null;
+    public static bool IsRunning => StateOf(Service) == ServiceControllerStatus.Running;
+
+    /// <summary>Whether Sunshine already starts this copy of FarmLink, on the friend's screen and with the friend's sound.</summary>
+    public static bool IsDone => IsOurs(Folder) && Read(Folder, "sunshine.conf") is { } settings
+        && Regex.IsMatch(settings, "^output_name = .+$", RegexOptions.Multiline)
+        && settings.Contains("audio_sink = " + SteamSpeakers) == HostSound.Exists(SteamSpeakers);
+
+    /// <summary>Whether Sunshine has settings from somebody else, which would be replaced.</summary>
+    public static bool HasOtherSettings => Read(Folder, "apps.json") is { } apps && !apps.Contains("FarmLink.exe");
+
+    public static bool HasLogin => Read(Folder, "sunshine_state.json") is { } state && Regex.IsMatch(state, "\"username\"\\s*:\\s*\"[^\"]");
+
+    /// <summary>The names of the Xboxes and phones that may connect.</summary>
+    public static string[] Devices
+    {
+        get
+        {
+            string state = Read(Folder, "sunshine_state.json") ?? "";
+            int list = state.IndexOf("\"named_devices\"", StringComparison.Ordinal);
+            return list < 0 ? [] : Regex.Matches(state.Substring(list), "\"name\"\\s*:\\s*\"([^\"]*)\"").Cast<Match>().Select(name => name.Groups[1].Value).ToArray();
+        }
+    }
+
+    /// <summary>Write the settings and restart Sunshine twice: once so that it lists the screens, and once to use the friend's. Needs administrator rights.</summary>
+    public static int Run(string[] args)
+    {
+        string? testFolder = args.FirstOrDefault(arg => arg.StartsWith(FolderSwitch))?.Substring(FolderSwitch.Length); // the tests leave the real Sunshine alone
+        string folder = testFolder ?? Folder;
+        try
+        {
+            if (testFolder == null && StateOf(Service) == null)
+                throw new InvalidOperationException("Sunshine isn't installed.");
+            KeepOldSettings(folder);
+
+            string poster = Path.Combine(folder, "covers", "farmlink.png"), exe = Assembly.GetExecutingAssembly().Location;
+            Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+            using (Stream picture = Resources.Open("poster.png"))
+            using (FileStream file = File.Create(poster))
+                picture.CopyTo(file);
+            string game = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(exe)!, "..", ".."));
+            string apps = Resources.Text("apps.json").Replace("{game}\\\\Mods\\\\FarmLink\\\\FarmLink.exe", Escaped(exe)).Replace("{game}", Escaped(game)).Replace("{poster}", Escaped(poster));
+            string settings = Resources.Text("sunshine.conf").TrimEnd() + "\n" + (HostSound.Exists(SteamSpeakers)
+                ? $"audio_sink = {SteamSpeakers}\nvirtual_sink = none\ninstall_steam_audio_drivers = disabled\n"
+                : "install_steam_audio_drivers = enabled\n"); // Sunshine adds that output when the first stream starts
+            File.WriteAllText(Path.Combine(folder, "apps.json"), apps, NoMark);
+            File.WriteAllText(Path.Combine(folder, "sunshine.conf"), settings, NoMark);
+
+            DateTime before = DateTime.Now;
+            if (testFolder == null)
+                Restart();
+            string screen = FriendScreen(folder, testFolder == null ? before : DateTime.MinValue)
+                ?? throw new InvalidOperationException("No second monitor was found. Connect it, switch it on and try again.");
+            File.WriteAllText(Path.Combine(folder, "sunshine.conf"), settings + $"output_name = {screen}\n", NoMark);
+            if (testFolder == null)
+                Restart();
+            Note(folder, "Done.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Note(folder, ex is InvalidOperationException ? ex.Message : ex.ToString());
+            return 1;
+        }
+    }
+
+    /// <summary>What the last setup said.</summary>
+    public static string LastNote => Read(Folder, "farmlink-setup.txt")?.Trim() ?? "It didn't start.";
+
+    private static void Note(string folder, string text)
+    {
+        try { File.WriteAllText(Path.Combine(folder, "farmlink-setup.txt"), text, NoMark); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // the exit code still says that it failed
+    }
+
+    /// <summary>Somebody may already use Sunshine for other games, so the first setup keeps a copy of their settings.</summary>
+    private static void KeepOldSettings(string folder)
+    {
+        if (IsOurs(folder, anyCopy: true))
+            return;
+        foreach (string file in new[] { "apps.json", "sunshine.conf" }.Select(name => Path.Combine(folder, name)).Where(File.Exists))
+            File.Copy(file, file + Backup, overwrite: true);
+    }
+
+    private static bool IsOurs(string folder, bool anyCopy = false) =>
+        Read(folder, "apps.json") is { } apps && apps.Contains(anyCopy ? "FarmLink.exe" : Escaped(Assembly.GetExecutingAssembly().Location));
+
+    /// <summary>The id of the first screen that isn't the main one, from the list that Sunshine writes into its log when it starts.</summary>
+    private static string? FriendScreen(string folder, DateTime after)
+    {
+        for (DateTime end = DateTime.Now + ScreensLimit; DateTime.Now < end; Thread.Sleep(500))
+        {
+            if (File.GetLastWriteTime(Path.Combine(folder, "sunshine.log")) < after || Read(folder, "sunshine.log") is not { } log)
+                continue;
+            int start = log.LastIndexOf("Currently available display devices:", StringComparison.Ordinal);
+            Match list = Regex.Match(start < 0 ? "" : log.Substring(start), @"^\[\r?$.*?^\]", RegexOptions.Multiline | RegexOptions.Singleline);
+            if (!list.Success)
+                continue;
+            foreach (object item in (IEnumerable)new JavaScriptSerializer().DeserializeObject(list.Value))
+                if (item is Dictionary<string, object> screen && screen.TryGetValue("info", out object about) && about is Dictionary<string, object> info && info["primary"] is false)
+                    return (string)screen["device_id"];
+            return null;
+        }
+        return null;
+    }
+
+    private static void Restart()
+    {
+        using ServiceController service = new(Service);
+        if (service.Status != ServiceControllerStatus.Stopped)
+        {
+            service.Stop();
+            service.WaitForStatus(ServiceControllerStatus.Stopped, ServiceLimit);
+        }
+        service.Start();
+        service.WaitForStatus(ServiceControllerStatus.Running, ServiceLimit);
+    }
+
+    private static ServiceControllerStatus? StateOf(string name, bool driver = false)
+    {
+        using ServiceController? service = (driver ? ServiceController.GetDevices() : ServiceController.GetServices()).FirstOrDefault(service => service.ServiceName.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return service?.Status;
+    }
+
+    private static string Escaped(string path) => path.Replace("\\", "\\\\");
+
+    /// <summary>A file that Sunshine may be writing to at the moment. Null if it isn't there or can't be read.</summary>
+    private static string? Read(string folder, string name)
+    {
+        try
+        {
+            using StreamReader reader = new(new FileStream(Path.Combine(folder, name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+}

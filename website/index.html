@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FarmLink: Stardew Valley co-op between PC and Xbox</title>
+<meta name="description" content="A free mod that lets a friend on Xbox join your Stardew Valley farm on PC. Easy steps for the PC and for the Xbox.">
+<meta name="theme-color" content="#2f6da3">
+<meta property="og:title" content="FarmLink: Stardew Valley co-op between PC and Xbox">
+<meta property="og:description" content="A free mod that lets a friend on Xbox join your farm on PC.">
+<meta property="og:image" content="/img/share.png">
+<link rel="icon" href="/img/icon.png">
+<link rel="preload" href="/fonts/farmlink.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#guide">Skip to the instructions</a>
+
+<header class="scene">
+  <div class="sky" aria-hidden="true">
+    <div class="stars"></div>
+    <img class="cloud c1" src="/img/cloud1.png" width="74" height="30" alt="">
+    <img class="cloud c2" src="/img/cloud2.png" width="44" height="22" alt="">
+    <img class="cloud c3" src="/img/cloud1.png" width="74" height="30" alt="">
+    <div class="strip far"></div>
+    <div class="strip woods"></div>
+    <div class="strip near"></div>
+    <div class="meadow"></div>
+    <img class="thing tree-a" src="/img/tree1.png" width="56" height="78" alt="">
+    <img class="thing house" src="/img/house.png" width="106" height="86" alt="">
+    <img class="thing mailbox" src="/img/mailbox.png" width="16" height="16" alt="">
+    <img class="thing farmer-a" src="/img/farmer1.png" width="18" height="26" alt="">
+    <img class="thing farmer-b" src="/img/farmer2.png" width="18" height="26" alt="">
+    <img class="thing chicken" src="/img/chicken.png" width="18" height="18" alt="">
+    <img class="thing cabin" src="/img/cabin.png" width="86" height="76" alt="">
+    <img class="thing tree-b" src="/img/tree2.png" width="56" height="78" alt="">
+    <img class="thing bush" src="/img/bush.png" width="36" height="24" alt="">
+    <div class="fence left"></div>
+    <div class="fence right"></div>
+    <div class="dusk"></div>
+    <img class="thing house lamp" src="/img/house-lit.png" width="106" height="86" alt="">
+    <img class="thing cabin lamp" src="/img/cabin-lit.png" width="86" height="76" alt="">
+  </div>
+
+  <button class="clock" id="clock" type="button" aria-pressed="false" aria-label="Night">
+    <span class="dial"><img class="sun" src="/img/sun.png" width="17" height="17" alt=""><img class="moon" src="/img/moon.png" width="17" height="17" alt=""></span>
+    <span class="plate day">Day</span>
+    <span class="plate hour">9:00 am</span>
+  </button>
+
+  <div class="title">
+    <h1><img src="/img/logo.png" width="168" height="31" alt="FarmLink"></h1>
+    <p class="lead">Your friend has Stardew Valley on Xbox. You have it on PC. Now you can share a farm.</p>
+    <p class="actions">
+      <a class="sign big" href="https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip">Download from GitHub</a>
+      <a class="sign" href="#guide">How to set it up</a>
+    </p>
+    <p class="small">Free, for Windows. Needs Stardew Valley 1.6 and SMAPI.</p>
+  </div>
+</header>
+
+<main>
+  <div class="turf" aria-hidden="true"></div>
+  <div class="crops" aria-hidden="true"></div>
+
+  <section class="panel" aria-labelledby="how">
+    <h2 id="how">How it works</h2>
+    <p>An Xbox can't load mods, so the PC does all the work. It runs the game twice: once for you, and once for your friend. Your friend's game is sent to their Xbox like a video call, and their controller is sent back.</p>
+    <ol class="slots">
+      <li><span class="slot"><img src="/img/computer.png" width="18" height="16" alt=""></span><b>You</b><span>Play on your main monitor, with your own mouse, keyboard or controller.</span></li>
+      <li><span class="slot"><img src="/img/screens.png" width="18" height="14" alt=""></span><b>Your second monitor</b><span>Shows your friend's game. There is no split screen.</span></li>
+      <li><span class="slot"><img src="/img/pad.png" width="18" height="16" alt=""></span><b>Your friend</b><span>Sees only their own game on the Xbox and plays with their controller.</span></li>
+    </ol>
+    <p class="note"><b>This is an early version.</b> Two players on one farm are tested on the PC. Playing from a real Xbox is being tested now, so tell us on GitHub how it goes.</p>
+  </section>
+
+  <section id="guide" class="book" aria-label="Instructions">
+    <div class="tabs" role="tablist" aria-label="Instructions">
+      <a role="tab" id="tab-pc" href="#pc" aria-controls="pc"><img src="/img/computer.png" width="18" height="16" alt="">On the PC</a>
+      <a role="tab" id="tab-xbox" href="#xbox" aria-controls="xbox"><img src="/img/pad.png" width="18" height="16" alt="">On the Xbox</a>
+      <a role="tab" id="tab-far" href="#far" aria-controls="far"><img src="/img/router.png" width="18" height="17" alt="">In another house</a>
+    </div>
+
+    <article class="panel" id="pc" role="tabpanel" aria-labelledby="tab-pc">
+      <h2>On the PC</h2>
+      <p>You do this once. You need a Windows PC with Stardew Valley and <b>two monitors</b>.</p>
+      <ol class="steps">
+        <li>
+          <h3>Install SMAPI</h3>
+          <p>SMAPI is the program that lets Stardew Valley use mods. Download it from <a href="https://smapi.io/">smapi.io</a>, open the installer and follow it.</p>
+        </li>
+        <li>
+          <h3>Put FarmLink into the Mods folder</h3>
+          <p><a href="https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip">Download FarmLink</a>. Then open the game's folder: in Steam, right-click Stardew Valley, choose <b>Manage</b>, then <b>Browse local files</b>.</p>
+          <p>Right-click the downloaded file, choose <b>Extract All</b>, and pick the <b>Mods</b> folder in there. It should look like this:</p>
+          <p class="path">Stardew Valley → Mods → FarmLink → FarmLink.exe</p>
+        </li>
+        <li>
+          <h3>Install the two streaming programs</h3>
+          <p>They send your friend's game to the Xbox. Both are free.</p>
+          <ul>
+            <li><a href="https://github.com/LizardByte/Sunshine/releases/latest">Sunshine</a>: under Assets, take the file that ends in <b>Windows-AMD64-installer.msi</b>.</li>
+            <li><a href="https://github.com/nefarius/ViGEmBus/releases/latest">ViGEmBus</a>: under Assets, take the file that ends in <b>.exe</b>. It lets the PC feel your friend's controller.</li>
+          </ul>
+        </li>
+        <li>
+          <h3>Open FarmLink and click "Set up"</h3>
+          <p>Double-click <b>FarmLink.exe</b>. Windows asks for permission; click Yes. It takes about a minute.</p>
+          <p class="note">Windows may say "Windows protected your PC", because FarmLink is new and has no paid signature. Click <b>More info</b>, then <b>Run anyway</b>. All of its code is on <a href="https://github.com/ArcadiaLauncher/FarmLink">GitHub</a>.</p>
+        </li>
+        <li>
+          <h3>Choose a stream login</h3>
+          <p>In FarmLink, click <b>Open the page</b>. Your browser warns you that the page isn't private. That's normal, because the page is on your own PC: click <b>Advanced</b>, then <b>Continue to localhost</b>. Choose a name and a password and write them down.</p>
+        </li>
+        <li>
+          <h3>Click Play</h3>
+          <p>Choose <b>Co-op</b>, then host a new farm or one you already have. Your friend needs an empty cabin. A new co-op farm has one, and Robin can build more.</p>
+          <p>From now on you only open FarmLink and click Play. Now it's your friend's turn: <a href="#xbox">On the Xbox</a>.</p>
+        </li>
+      </ol>
+    </article>
+
+    <article class="panel" id="xbox" role="tabpanel" aria-labelledby="tab-xbox">
+      <h2>On the Xbox</h2>
+      <p>Your friend does this once. It works on a normal Xbox.</p>
+      <ol class="steps">
+        <li>
+          <h3>Install Moonlight</h3>
+          <p>Open the Store on the Xbox, search for <b>Moonlight</b> and install it. It's free. (<a href="https://apps.microsoft.com/detail/9mw1bs08zbth">See it in the Store</a>)</p>
+        </li>
+        <li>
+          <h3>Find the PC</h3>
+          <p><b>In the same house:</b> wait until "Stardew Valley PC" shows up. If it doesn't, add a new host and type the address that FarmLink shows above its Play button.</p>
+          <p><b>In another house:</b> the PC's owner first does the steps in <a href="#far">In another house</a> and sends you an address. Add a new host and type it.</p>
+        </li>
+        <li>
+          <h3>Type the PIN on the PC</h3>
+          <p>Choose the PC. Moonlight shows a PIN. Tell it to the PC's owner, who clicks <b>Type the PIN</b> in FarmLink and enters it. You only do this once.</p>
+        </li>
+        <li>
+          <h3>Change four settings</h3>
+          <p>In Moonlight, open the settings of this PC:</p>
+          <table>
+            <tr><th scope="row">Resolution</th><td>1080p</td></tr>
+            <tr><th scope="row">FPS</th><td>60</td></tr>
+            <tr><th scope="row">Play Audio on Host PC</th><td>Off</td></tr>
+            <tr><th scope="row">Autostart</th><td>Stardew Valley</td></tr>
+          </table>
+        </li>
+        <li>
+          <h3>Start Stardew Valley</h3>
+          <p>After about 10 seconds you're on the farm. If the farm isn't open yet, the game waits and joins by itself.</p>
+          <p>Next time you only open Moonlight and choose the PC.</p>
+        </li>
+      </ol>
+      <p class="note"><b>For less delay:</b> connect both the PC and the Xbox to the router with a cable.</p>
+    </article>
+
+    <article class="panel" id="far" role="tabpanel" aria-labelledby="tab-far">
+      <h2>In another house</h2>
+      <p>Skip this if you play in the same house. Otherwise the PC's owner opens a few doors in the router, so the Xbox can reach the PC. You don't need a VPN.</p>
+      <ol class="steps">
+        <li>
+          <h3>Open your router's page</h3>
+          <p>Its address and password are usually on a sticker on the router. Look for <b>Port forwarding</b>. If you share the internet with your family, ask first.</p>
+        </li>
+        <li>
+          <h3>Keep the PC's address the same</h3>
+          <p>FarmLink shows the PC's address above its Play button. In the router, reserve that address for the PC. This is often called <b>DHCP reservation</b>.</p>
+        </li>
+        <li>
+          <h3>Forward these ports to the PC</h3>
+          <table>
+            <tr><th scope="row">TCP</th><td>47984, 47989, 48010</td></tr>
+            <tr><th scope="row">UDP</th><td>47998, 47999, 48000</td></tr>
+          </table>
+          <p class="note warn"><b>Never forward 47990.</b> That is the page with your stream login, and only your own PC should open it.</p>
+        </li>
+        <li>
+          <h3>Send your friend your address</h3>
+          <p>On the PC, search the web for "what is my IP" and send the number to your friend. Only give it to people you trust. It can change after a while; then you send the new one.</p>
+        </li>
+      </ol>
+      <p>Nobody can connect with the address alone. Every new Xbox needs a PIN that you type on the PC.</p>
+    </article>
+  </section>
+
+  <section class="panel" aria-labelledby="help">
+    <h2 id="help">If something goes wrong</h2>
+    <details><summary>The stream page doesn't open</summary><p>Open it with the button in FarmLink. If you type it yourself, it has to start with <b>https</b>: https://localhost:47990. It only works on the PC that runs the game, not on a phone. After "Set up" it needs about half a minute.</p></details>
+    <details><summary>The friend's controller also moves me</summary><p>The game wasn't started with FarmLink. Close it, open FarmLink and click Play.</p></details>
+    <details><summary>My friend can't join the farm</summary><p>The farm needs an empty cabin. Nobody can join during the night, a festival or a wedding, so wait a moment.</p></details>
+    <details><summary>The Xbox can't find the PC in another house</summary><p>Check that the PC is on and that the six ports go to the right address. Turn off any VPN on the PC. If your router shows a different internet address than "what is my IP", your provider shares one address between homes, and you have to ask them for your own.</p></details>
+    <details><summary>It feels slow, or the picture stutters</summary><p>Use a cable instead of Wi-Fi on both sides. If that isn't possible, choose 720p in Moonlight.</p></details>
+    <details><summary>How do I remove it?</summary><p>Delete the FarmLink folder in Mods, and uninstall Sunshine and ViGEmBus in Windows' list of apps. Your farms stay.</p></details>
+  </section>
+</main>
+
+<footer>
+  <div class="turf" aria-hidden="true"></div>
+  <p class="actions">
+    <a class="sign" href="https://github.com/ArcadiaLauncher/FarmLink">See the code on GitHub</a>
+    <a class="sign" href="https://github.com/ArcadiaLauncher/FarmLink/issues">Report a problem</a>
+    <button class="sign" id="plain" type="button" aria-pressed="false">Plain letters</button>
+  </p>
+  <p>FarmLink is made by fans. It isn't made or approved by ConcernedApe, the maker of Stardew Valley, or by Microsoft. All pictures on this page were drawn for FarmLink.</p>
+  <p>This page has no ads, no cookies and no tracking.</p>
+</footer>
+</body>
+</html>

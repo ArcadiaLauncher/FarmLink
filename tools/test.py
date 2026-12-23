@@ -1,0 +1,764 @@
+"""Check FarmLink with two real copies of the game on a throwaway farm.
+
+    python tools/test.py                    every group, from an empty folder
+    python tools/test.py controllers lag    only these, on the copies that are already running
+
+Everything happens in test-run/. The group "untouched" proves that your own farms weren't touched.
+Add --keep to leave the copies running afterwards.
+"""
+import ctypes
+import hashlib
+import json
+import os
+import random
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pad
+import screen
+import sound
+from common import GAME, MACHINE, avoid_faulty_processors, build
+from game import LOGS, RUN, Copy, host_settings, is_running, only_one_script, prepare, stop_all, wait_until_closed
+
+STREAM, SERIES_X = "045E:028E", "045E:0B12"  # the streaming program's controller, and one of the host's own
+FRIEND_SOUND = "Steam Streaming Speakers"  # an output that comes with Steam and can't be heard in the room
+results = []
+
+
+def check(what, ok, evidence=""):
+    results.append((what, bool(ok)))
+    print(f"  {'PASS' if ok else 'FAIL'}  {what}" + (f"  [{evidence}]" if evidence != "" else ""), flush=True)
+    return ok
+
+
+def start(role, *extra):
+    copy = Copy(role)
+    try:
+        return copy.connect(timeout=0)
+    except SystemExit:
+        return copy.start(*extra, timeout=120)
+
+
+def ready():
+    """Both farmers in the farm and able to move. Starts and creates whatever is missing."""
+    with ThreadPoolExecutor() as pool:
+        host, friend = pool.map(lambda args: start(*args), [("host",), ("friend", "--farmlink-windowed")])
+    if not host.state()["inWorld"]:
+        state = host.wait("the farm or the co-op menu", lambda s: s["inWorld"] or s["subMenu"] == "CoopMenu")
+        if not state["inWorld"]:
+            host.ask("new farm", "Hosty", cabins=2)
+    host.wait("the farm", lambda s: s["inWorld"])
+    if friend.wait("joining", lambda s: s["inWorld"])["menu"] == "CharacterCustomization":
+        friend.ask("finish farmer", "Buddy")
+    host.wait("both farmers", lambda s: len(s["online"]) == 2)
+    for copy in (host, friend):
+        time.sleep(0.3)
+        if copy.state()["menu"] not in (None, "CharacterCustomization"):
+            copy.ask("close menu")
+        copy.wait("standing in the farm", lambda s: s["canMove"])
+    for copy in (host, friend):
+        copy.ask("step aside")
+        if "stream" not in copy.state()["plugged"]:
+            copy.ask("plug", STREAM)
+    time.sleep(0.5)
+    return host, friend
+
+
+def spot(copy):
+    me = copy.state()["me"]
+    return me["location"], me["x"], me["y"]
+
+
+def push(host, friend, pad="stream", seconds=0.4, **controls):
+    """Do the same on the same controller in both copies, because Windows shows every controller to both. Says who moved."""
+    before = spot(host), spot(friend)
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda copy: copy.hold(seconds, pad=pad, **controls), (host, friend)))
+    after = spot(host), spot(friend)
+    return {"host": before[0] != after[0], "friend": before[1] != after[1]}
+
+
+def test_join():
+    """The friend waits, joins by itself and creates a farmer."""
+    with ThreadPoolExecutor() as pool:
+        friend_start = pool.submit(start, "friend", "--farmlink-windowed")
+        host_start = pool.submit(start, "host")
+        friend, host = friend_start.result(), host_start.result()
+    state = friend.wait("the waiting screen", lambda s: s["waiting"])
+    check("friend waits while no farm is open", state["waiting"] == "FarmClosed", f"{time.monotonic() - friend.started:.0f} s after starting")
+    check("friend's window never takes the focus", not state["inFront"] and state["active"])
+    check("friend's settings: controller on, no waiting for the screen", state["gamepadMode"] == "ForceOn" and state["controllerMode"] and not state["vsync"])
+    host.wait("the co-op menu", lambda s: s["subMenu"] == "CoopMenu")
+    check("host starts in the list of farms to open", True)
+
+    host.ask("new farm", "Hosty", cabins=2)
+    host.wait("the farm", lambda s: s["inWorld"])
+    opened = time.monotonic()
+    state = friend.wait("creating a farmer", lambda s: s["menu"] == "CharacterCustomization", 30)
+    check("friend joins by itself once the farm opens", True, f"{time.monotonic() - opened:.1f} s")
+    friend.ask("plug", STREAM)
+    time.sleep(0.4)
+    for button in ("right", "up", "up", "up", "up", "up"):
+        if friend.state()["selected"] == 536:
+            break
+        friend.tap(button)
+    friend.tap("a")
+    check("friend can type a name with the controller", friend.wait("the on-screen keyboard", lambda s: s["typing"], 5)["typing"])
+    friend.tap("start")
+    friend.wait("closing the keyboard", lambda s: not s["typing"], 5)
+    friend.ask("finish farmer", "Buddy")
+    friend.wait("standing in the farm", lambda s: s["canMove"])
+    both = lambda state: sorted(farmer["name"] for farmer in state["online"]) == ["Buddy", "Hosty"]
+    host.wait("the friend's name to arrive", both, 3)
+    check("host sees both farmers", True)
+
+
+def test_controllers():
+    """Every controller belongs to one player."""
+    host, friend = ready()
+    counts = host.state()["pads"], friend.state()["pads"]
+    check("the streamed controller only exists for the friend", counts == (0, 1), f"host sees {counts[0]}, friend sees {counts[1]}")
+    moved = push(host, friend, leftx=-1)
+    check("it moves only the friend, whose window is in the background", moved == {"host": False, "friend": True} and not friend.state()["inFront"], moved)
+    time.sleep(0.5)
+    x = spot(friend)[1]
+    seen = next(farmer["x"] for farmer in host.state()["online"] if farmer["name"] == "Buddy")
+    check("the host's copy sees the friend walk", abs(seen - x) < 4, f"{seen:.0f} and {x:.0f}")
+    host.tap("start")
+    state = host.state()
+    check("its Start button doesn't open split screen or a menu for the host", state["copies"] == 1 and state["menu"] is None)
+
+    for copy in (host, friend):
+        copy.ask("plug", SERIES_X, pad="own")
+    time.sleep(0.3)
+    counts = host.state()["pads"], friend.state()["pads"]
+    check("the host's own controller only exists for the host", counts == (1, 1), f"each sees {counts}")
+    moved = push(host, friend, pad="own", leftx=-1)
+    check("it moves only the host", moved == {"host": True, "friend": False}, moved)
+    moved = push(host, friend, leftx=1)
+    check("with both plugged in, the streamed one still moves only the friend", moved == {"host": False, "friend": True}, moved)
+    push(host, friend, pad="own", leftx=1)
+    for copy in (host, friend):
+        copy.ask("unplug", pad="own")
+    time.sleep(0.5)
+    if host.state()["menu"]:
+        host.ask("close menu")  # the game pauses when your own controller goes away
+
+    for copy in (host, friend):
+        copy.ask("unplug")
+    time.sleep(0.5)
+    state = friend.state()
+    check("the friend's game stays as it is when their controller drops out", state["pads"] == 0 and state["menu"] is None)
+    for copy in (host, friend):
+        copy.ask("plug", STREAM)
+    time.sleep(0.5)
+    moved = push(host, friend, leftx=-1)
+    check("and it works again when it comes back", moved == {"host": False, "friend": True}, moved)
+
+    before = host.state()["rumbles"], friend.state()["rumbles"]
+    for copy in (host, friend):
+        copy.ask("rumble")
+    time.sleep(0.3)
+    felt = host.state()["rumbles"] > before[0], friend.state()["rumbles"] > before[1]
+    check("the friend feels only their own game's rumble", felt == (False, True), f"from the host's game {felt[0]}, from the friend's {felt[1]}")
+
+    host.ask("patch off", "PadFilter")
+    moved = push(host, friend, leftx=1)
+    host.ask("patch on", "PadFilter")
+    host.ask("close menu")
+    check("(proof) without the filter this test sees the host move too", moved["host"], moved)
+    friend.ask("patch off", "KeepRunning")
+    moved = push(host, friend, leftx=-1)
+    friend.ask("patch on", "KeepRunning")
+    check("(proof) without FarmLink a background copy ignores the controller", not moved["friend"], moved)
+    check("and it works again afterwards", push(host, friend, leftx=1) == {"host": False, "friend": True})
+
+
+def test_gamepad():
+    """The same with a virtual controller in Windows itself, like the one that Sunshine plugs in."""
+    host, friend = ready()
+    for copy in (host, friend):
+        copy.ask("unplug")
+    time.sleep(0.5)
+    pointer = host.state()["realPointer"]
+    virtual = pad.Pad()
+    try:
+        friend.wait("the controller", lambda s: s["pads"] == 1, 10)
+        check("a controller like Sunshine's only exists for the friend", host.state()["pads"] == 0)
+        before = spot(host), spot(friend)
+        virtual.hold(0.5, leftx=-1)
+        moved = {"host": spot(host) != before[0], "friend": spot(friend) != before[1]}
+        check("it moves only the friend, whose window is in the background", moved == {"host": False, "friend": True} and not friend.state()["inFront"], moved)
+        virtual.tap("start")
+        menus = host.state()["menu"], friend.state()["menu"]
+        check("its Start button opens the friend's menu, and nothing for the host", menus[0] is None and menus[1] is not None and host.state()["copies"] == 1, menus)
+        virtual.hold(0.5, rightx=1, righty=1)
+        check("neither Windows nor Steam moves your mouse with it", host.state()["realPointer"] == pointer, f"{pointer} and {host.state()['realPointer']}")
+        virtual.tap("b")
+        friend.wait("no menu", lambda s: s["menu"] is None, 5)
+
+        for copy in (host, friend):
+            count = len(virtual.rumbles)
+            copy.ask("rumble")
+            time.sleep(0.5)
+            check(f"it {'shakes' if copy is friend else 'stays still'} when the {copy.role}'s game rumbles", (len(virtual.rumbles) > count) == (copy is friend))
+
+        delays = stick_to_picture(friend, virtual)
+        check("a stick movement is in the finished picture within two frames", statistics.median(delays) < 17 and max(delays) < 34,
+              f"middle {statistics.median(delays):.1f} ms, slowest {max(delays):.1f} ms")
+    finally:
+        virtual.unplug()
+    friend.wait("the controller to go", lambda s: s["pads"] == 0, 10)
+    virtual = pad.Pad()
+    try:
+        friend.wait("the controller", lambda s: s["pads"] == 1, 10)
+        before = spot(friend)
+        virtual.hold(0.5, leftx=1)
+        check("after a break in the stream it works again", spot(friend) != before)
+    finally:
+        virtual.unplug()
+
+
+def stick_to_picture(copy, virtual, samples=40):
+    """Move the virtual controller's stick at random moments. How long until the finished picture shows it, in milliseconds."""
+    clock, delays = ctypes.c_int64(), []
+    ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(clock))
+    ticks_per_ms = clock.value / 1000
+    with ThreadPoolExecutor(1) as pool:
+        for _ in range(samples):
+            shown = pool.submit(copy.ask, "when shown")
+            time.sleep(random.uniform(0.06, 0.09))
+            ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(clock))
+            virtual.set(rightx=1)
+            delays.append((shown.result() - clock.value) / ticks_per_ms)
+            virtual.set()
+    return delays
+
+
+def test_pointer():
+    """The friend's menus never touch the real mouse."""
+    host, friend = ready()
+    friend.tap("b")
+    friend.wait("the menu", lambda s: s["menu"] == "GameMenu", 5)
+    first, hits, places = friend.state(), 0, set()
+    for button in ("right", "right", "down", "left", "down", "right") * 2:
+        friend.tap(button)
+        state = friend.state()
+        places.add(tuple(state["gamePointer"]))
+        spot_on_screen = [state["window"][i] + state["gamePointer"][i] for i in (0, 1)]
+        hits += all(abs(spot_on_screen[i] - state["realPointer"][i]) < 45 for i in (0, 1))
+    asked = state["pointerMoves"] - first["pointerMoves"]
+    friend.picture("friend-menu")
+    friend.tap("b")
+    check("friend's pointer follows the controller", len(places) > 3, f"{len(places)} places")
+    check("the real pointer never goes along", hits == 0 and asked > 0, f"the game tried {asked} times")
+    check("the menu closes again", friend.wait("no menu", lambda s: s["menu"] is None, 5)["menu"] is None)
+
+
+def test_lag():
+    """How long a stick movement takes until the finished picture, in the friend's copy."""
+    _, friend = ready()
+    friend.ask("patch off", "FreshInput")
+    before = friend.ask("latency", samples=60)
+    friend.ask("patch on", "FreshInput")
+    after = friend.ask("latency", samples=60)
+    describe = lambda times: f"middle {statistics.median(times):.1f} ms, slowest {max(times):.1f} ms"
+    print(f"        normal game: {describe(before)}\n        FarmLink:    {describe(after)}")
+    check("FarmLink answers sooner than the normal game", statistics.median(after) < statistics.median(before) - 10)
+    check("and within two frames", statistics.median(after) < 33.4)
+
+
+def check_speed(host, friend, seconds):
+    """Measure while the friend walks around."""
+    host.wait("the clock's first step, when the game itself stutters once", lambda s: s["time"] != 600, 20)
+    time.sleep(0.5)
+    for copy in (host, friend):
+        copy.ask("speed")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        friend.hold(0.4, leftx=1)
+        friend.hold(0.4, leftx=-1)
+    for copy in (host, friend):
+        speed = copy.ask("speed")
+        check(f"{copy.role} runs at full speed", speed["updatesPerSecond"] > 59 and speed["framesPerSecond"] > 58 and speed["longestGapMs"] < 60, speed)
+        check(f"{copy.role} doesn't keep a processor core busy for nothing", speed["processorCores"] < 0.8, f"{speed['processorCores']} cores")
+
+
+def test_speed():
+    """Both copies keep 60 updates and pictures a second."""
+    check_speed(*ready(), seconds=12)
+
+
+def go_to_sleep(friend):
+    """Walk into bed and say yes, all with the controller."""
+    friend.ask("pad", set={"leftx": 1})
+    friend.wait("the question in bed", lambda s: s["menu"] == "DialogueBox", 10)
+    friend.ask("pad", set={"leftx": 0})
+    for _ in range(6):  # the first press only finishes the text
+        if friend.state()["menu"] != "DialogueBox":
+            break
+        friend.tap("a")
+        time.sleep(0.3)
+    friend.wait("waiting for the other player", lambda s: s["menu"] == "ReadyCheckDialog", 5)
+
+
+def test_night():
+    """Sleeping saves the farm once, in the host's folder."""
+    host, friend = ready()
+    day = host.state()["day"]
+    go_to_sleep(friend)
+    check("the friend can go to bed with the controller", True)
+    time.sleep(1)
+    friend.picture("friend-in-bed")
+    host.ask("go to bed")
+    time.sleep(0.2)
+    host.ask("sleep")
+    for copy in (host, friend):
+        copy.wait("the next morning", lambda s: s["inWorld"] and s["day"] == day + 1 and s["canMove"], 60)
+    check("both wake up the next day", True, f"day {day + 2}")
+    saves = [path.name for path in (host.folder / "Saves").iterdir()]
+    saved = (host.folder / "Saves" / saves[0] / saves[0]).read_text("utf-8")
+    check("the host's copy saved the farm with both farmers", len(saves) == 1 and all(f"<name>{name}</name>" in saved for name in ("Hosty", "Buddy")), saves)
+    own = [str(path.relative_to(friend.folder)) for path in friend.folder.rglob("*") if path.is_file()]
+    check("the friend's copy wrote no farm", not any("Saves" in name for name in own), own)
+
+
+def test_away():
+    """A farmer whose controller is gone doesn't keep the host waiting."""
+    host, friend = ready()
+    mine, place = farmer_id(friend), spot(friend)
+    friend.ask("away limits", leave=3, close=600)
+    friend.ask("unplug")
+    friend.wait("the 'you were away' screen", lambda s: s["waiting"] == "Away", 15)
+    host.wait("being alone", lambda s: len(s["online"]) == 1, 15)
+    check("without a controller the friend's farmer leaves, so the host can sleep", True)
+    time.sleep(3)
+    friend.picture("friend-Away")
+    check("it stays away until there's a controller", friend.state()["waiting"] == "Away")
+    friend.ask("plug", STREAM)
+    friend.wait("back in the farm", lambda s: s["canMove"], 30)
+    check("then it returns by itself to the same place", farmer_id(friend) == mine and spot(friend) == place, spot(friend))
+
+    friend.ask("away limits", leave=2, close=5)
+    friend.ask("unplug")
+    wait_until_closed(friend.pid)
+    check("a copy that nobody uses any more closes", True)
+
+
+def farmer_id(copy):
+    return copy.state()["me"]["id"]
+
+
+def test_comeback():
+    """The friend gets back into the same farmer, whatever happens."""
+    host, friend = ready()
+    mine = farmer_id(friend)
+
+    friend.ask("to title")
+    friend.wait("the 'you left' screen", lambda s: s["waiting"] == "LeftFarm")
+    time.sleep(1.5)
+    friend.picture("friend-left")
+    check("leaving shows a choice instead of joining again right away", friend.state()["waiting"] == "LeftFarm")
+    host.ask("busy")
+    friend.tap("a")
+    friend.wait("the 'farm is busy' screen", lambda s: s["waiting"] == "FarmBusy", 10)
+    time.sleep(0.5)
+    friend.picture("friend-FarmBusy")
+    check("while the farm is busy, A shows that the friend has to wait", True)
+    host.ask("not busy")
+    free = time.monotonic()
+    friend.wait("back in the farm", lambda s: s["canMove"], 45)
+    check("then the friend joins as the same farmer", farmer_id(friend) == mine, f"{time.monotonic() - free:.1f} s")
+
+    friend.kill()
+    crashed = time.monotonic()
+    friend = Copy("friend").start("--farmlink-windowed", timeout=120)
+    reasons = set()
+    while not (state := friend.state())["canMove"]:
+        if state["waiting"]:
+            if state["waiting"] not in reasons:
+                friend.picture("friend-" + state["waiting"])
+            reasons.add(state["waiting"])
+        if time.monotonic() - crashed > 120:
+            raise TimeoutError(f"The friend didn't get back in after a crash. {state}")
+        time.sleep(0.2)
+    check("after a crash the friend gets the same farmer back", farmer_id(friend) == mine, f"{time.monotonic() - crashed:.0f} s, screens on the way: {sorted(reasons)}")
+    friend.ask("plug", STREAM)
+    farm = host.state()["farm"]
+
+    host.quit()
+    state = friend.wait("the waiting screen", lambda s: s["waiting"], 60)
+    check("when the host stops, the friend waits", state["waiting"] in ("ConnectionLost", "FarmClosed"), state["waiting"])
+    friend.wait("noticing the farm is closed", lambda s: s["waiting"] == "FarmClosed", 20)
+    time.sleep(1)
+    host = Copy("host").start(timeout=120)
+    state = host.wait("the farm", lambda s: s["inWorld"], 60)
+    check("next time the host's farm opens by itself", state["farm"] == farm and state["multiplayer"] == 2, f"{time.monotonic() - host.started:.0f} s after starting")
+    friend.wait("back in the farm", lambda s: s["canMove"], 60)
+    check("and the friend is back in by itself, as the same farmer", farmer_id(friend) == mine)
+    check("without ever creating a second farmer", len(host.state()["online"]) == 2)
+
+    asked = time.monotonic()
+    close_like_sunshine(friend.pid)
+    wait_until_closed(friend.pid)
+    closed = time.monotonic()
+    host.wait("being alone", lambda s: len(s["online"]) == 1, 20)
+    check("ending the game in Moonlight takes the friend out of the farm in time", closed - asked < 9, f"closed after {closed - asked:.1f} s, gone for the host after {time.monotonic() - asked:.1f} s")
+
+
+def message_box(process, timeout=20):
+    """Wait for a message from this program. Returns its text and closes it."""
+    user, deadline = ctypes.WinDLL("user32"), time.monotonic() + timeout
+    user.FindWindowExW.restype = user.GetDlgItem.restype = ctypes.c_void_p
+    user.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user.GetDlgItem.argtypes, user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_int], [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    user.GetWindowTextW.argtypes, user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int], [ctypes.c_void_p, ctypes.c_void_p]
+    while time.monotonic() < deadline:
+        window = None
+        while window := user.FindWindowExW(None, window, "#32770", "FarmLink"):
+            owner, text = ctypes.c_ulong(), ctypes.create_unicode_buffer(1000)
+            user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == process.pid:
+                user.GetWindowTextW(user.GetDlgItem(window, 0xFFFF), text, 1000)
+                user.PostMessageW(window, 0x10, 0, 0)  # WM_CLOSE
+                return text.value
+        time.sleep(0.1)
+    raise TimeoutError("FarmLink.exe showed no message.")
+
+
+def stream_takes_sound(own):
+    """Do what Sunshine does when a stream starts, and return how many seconds pass until the host's outputs are back."""
+    theirs = next(output for output, name in sound.outputs().items() if FRIEND_SOUND in name)
+    begin = time.monotonic()
+    try:
+        for use in sound.USES:
+            sound.set_default(theirs, use)
+        while sound.defaults() != own and time.monotonic() - begin < 3:
+            time.sleep(0.01)
+        return time.monotonic() - begin
+    finally:
+        for use in sound.USES:
+            if sound.defaults()[use] == theirs:
+                sound.set_default(own[use], use)
+
+
+def starter_with(**settings):
+    """A folder with FarmLink.exe and these settings, which the friend's copy gets too."""
+    starter = RUN / "starter" / "FarmLink.exe"
+    starter.parent.mkdir(exist_ok=True)
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", starter)
+    for folder in (starter.parent, RUN / "mods-friend" / "FarmLink"):
+        (folder / "config.json").write_text(json.dumps(settings))
+    return starter
+
+
+def close_like_sunshine(*processes):
+    """Ask every window of these programs to close, as Sunshine does when the friend ends the game in Moonlight."""
+    def ask(window, _):
+        owner = ctypes.c_ulong()
+        user.GetWindowThreadProcessId(ctypes.c_void_p(window), ctypes.byref(owner))
+        if owner.value in processes:
+            user.SendNotifyMessageW(ctypes.c_void_p(window), 0x10, None, None)  # WM_CLOSE
+        return True
+    user = ctypes.WinDLL("user32")
+    user.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(ask), None)
+
+
+COVER, PRIVATE = (18, 24, 48), (255, 0, 255)  # the background of the cover, and of the window that stands for the host's private things
+PRIVATE_WINDOW = """
+import ctypes, sys, threading, tkinter
+user = ctypes.WinDLL('user32')
+before = user.GetForegroundWindow()
+window = tkinter.Tk()
+window.overrideredirect(True)
+window.geometry(sys.argv[1])
+window.configure(bg='#ff00ff')
+window.update()
+window.focus_force()
+print(int(window.wm_frame(), 16), flush=True)
+orders = {'leave': lambda: user.SetForegroundWindow(ctypes.c_void_p(before)),
+          'stay in front': lambda: window.attributes('-topmost', True), 'be normal': lambda: window.attributes('-topmost', False)}
+threading.Thread(target=lambda: [window.after(0, orders[line.strip()]) for line in sys.stdin], daemon=True).start()
+window.after(90000, window.destroy)
+window.mainloop()
+"""
+
+
+def test_cover():
+    """The friend never sees what else is open on that screen, not before, during or after the game."""
+    stop_all()
+    user = ctypes.WinDLL("user32")
+    user.GetForegroundWindow.restype = ctypes.c_void_p
+    _, other, *_ = displays()
+    starter, friend, pictures = starter_with(), Copy("friend"), RUN / "pictures"
+    pictures.mkdir(exist_ok=True)
+    # the worst case: the host has just used a window on that screen
+    private = subprocess.Popen([sys.executable, "-c", PRIVATE_WINDOW, f"{other[2] - other[0]}x{other[3] - other[1]}+{other[0]}+{other[1]}"],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    private_window = int(private.stdout.readline())
+    seen, watching = [], True
+    shows = lambda colour: screen.share(other, *colour)
+    game_shows = lambda: shows(COVER) < 0.05 and shows(PRIVATE) == 0
+
+    def watch():
+        while watching:
+            seen.append((time.monotonic(), shows(PRIVATE)))
+            time.sleep(0.01)
+
+    try:
+        first = subprocess.Popen([str(starter), "cover"])  # Windows checks a new file when it starts for the first time, and that takes longer
+        while shows(COVER) < 0.5:
+            time.sleep(0.05)
+        first.kill()
+        while shows(PRIVATE) < 0.99:
+            time.sleep(0.05)
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(watch)
+            try:
+                begin = time.monotonic()
+                covers, starters = [subprocess.Popen([str(starter), "cover"])], [friend.click_starter(starter)]
+                time.sleep(3)
+                screen.save(other, pictures / "cover.png")
+                friend.connect_to_started()
+                friend.wait("the waiting screen", lambda s: s["waiting"])
+                ready = time.monotonic()
+                time.sleep(1)
+                screen.save(other, pictures / "after-cover.png")
+                check("the game comes to the front of its screen", game_shows(), f"{ready - begin:.0f} s after the start")
+                check("without taking the focus", user.GetForegroundWindow() == private_window)
+                private.stdin.write("leave\n")
+
+                minimized = time.monotonic()
+                user.ShowWindow(ctypes.c_void_p(friend.state()["windowHandle"]), 6)  # SW_MINIMIZE, like Windows+M
+                time.sleep(0.3)
+                while not game_shows() and time.monotonic() - minimized < 4:
+                    time.sleep(0.02)
+                check("the game comes back when everything gets minimized", time.monotonic() - minimized < 2.5, f"{time.monotonic() - minimized:.1f} s")
+                popup = time.monotonic()
+                private.stdin.write("stay in front\n")
+                time.sleep(1.2)
+                check("it goes in front of a message that comes up there within a second", game_shows())
+                private.stdin.write("be normal\n")
+                after_popup = time.monotonic()
+
+                starters.append(friend.click_starter(starter))
+                time.sleep(0.5)
+                covers.append(subprocess.Popen([str(starter), "cover"]))
+                time.sleep(1.5)
+                check("a second start shows the game that is already open", game_shows())
+
+                close_like_sunshine(friend.pid, *(starter.pid for starter in starters))
+                asked = time.monotonic()
+                for process in starters:
+                    process.wait(10)
+                ended = time.monotonic()
+                check("ending the game in Moonlight closes the friend's copy in time", ended - asked < 9, f"{ended - asked:.1f} s")
+                time.sleep(0.8)
+                screen.save(other, pictures / "cover-end.png")
+                for process in covers:
+                    process.wait(10)
+                gone = time.monotonic()
+            finally:
+                watching = False
+        covered = next(when for when, share in seen if share < 0.01)
+        check("the screen is covered at once", covered - begin < 0.8, f"after {covered - begin:.2f} s")
+        looks = [(when - begin, share) for when, share in seen if covered <= when <= ended + 1 and not popup <= when <= after_popup]
+        through = [when for when, share in looks if share]
+        check("nothing shines through until the stream has ended", not through, f"{len(looks)} looks in {ended + 1 - covered:.0f} s" + (f", seen from {through[0]:.2f} to {through[-1]:.2f} s" if through else ""))
+        check("then the screen is the host's again", 1 < gone - ended < 5 and shows(PRIVATE) > 0.99, f"{gone - ended:.1f} s later")
+    finally:
+        private.kill()
+
+
+def app_window(process):
+    """The window of FarmLink's app, with the text that it gives to screen readers."""
+    user = ctypes.WinDLL("user32")
+    user.FindWindowW.restype = ctypes.c_void_p
+    for _ in range(100):
+        if window := user.FindWindowW(None, "FarmLink"):
+            return window
+        if process.poll() is not None:
+            break
+        time.sleep(0.1)
+    raise TimeoutError("FarmLink's window didn't open.")
+
+
+def test_app():
+    """FarmLink's window, and the settings it gives to Sunshine. Works on copies, so the real Sunshine stays as it is."""
+    home, config = RUN / "app" / "Mods" / "FarmLink", RUN / "app" / "sunshine"
+    shutil.rmtree(RUN / "app", ignore_errors=True)
+    home.mkdir(parents=True)
+    config.mkdir()
+    (RUN / "app" / "StardewModdingAPI.exe").touch()  # makes the folder look like the game's
+    app = home / "FarmLink.exe"
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    setup = lambda: subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90).returncode
+    note = lambda: (config / "farmlink-setup.txt").read_text("utf-8")
+    screens = [{"device_id": f"{{screen-{n}}}", "display_name": f"DISPLAY{n}", "info": {"primary": n == 1} if n < 3 else None} for n in (3, 1, 2)]  # 3 is switched off
+
+    def write_log(listed):
+        (config / "sunshine.log").write_text("[time]: Info: Currently available display devices:\n[]\n[time]: Info: Currently available display devices:\n"
+                                             + json.dumps(listed, indent=2) + "\n[time]: Info: more\n", "utf-8")
+
+    write_log(screens)
+    (config / "apps.json").write_text('{"apps": [{"name": "Other game"}]}')
+    (config / "sunshine.conf").write_text("port = 5\n")
+    check("the setup finishes", setup() == 0, note())
+    game, = json.loads((config / "apps.json").read_text("utf-8"))["apps"]
+    check("Sunshine starts this copy of FarmLink", game["cmd"] == f'"{app}" friend' and game["detached"] == [f'"{app}" cover'] and Path(game["working-dir"]) == RUN / "app")
+    check("Moonlight gets a picture for the game", Path(game["image-path"]).stat().st_size > 1000)
+    settings = (config / "sunshine.conf").read_text("utf-8").splitlines()
+    check("the stream shows the second monitor", settings[-1] == "output_name = {screen-2}", settings[-1])
+    check("the friend can't use the PC's mouse or keyboard", {"keyboard = disabled", "mouse = disabled", "origin_web_ui_allowed = pc"} <= set(settings))
+    check("old Sunshine settings are kept", (config / "sunshine.conf.before-farmlink").read_text() == "port = 5\n")
+    setup()
+    check("also after a second setup", (config / "sunshine.conf.before-farmlink").read_text() == "port = 5\n")
+    write_log(screens[1:2])
+    check("with one monitor, the setup says what is missing", setup() == 1 and "second monitor" in note(), note())
+
+    user = ctypes.WinDLL("user32")
+    first = subprocess.Popen([str(app)])
+    window = app_window(first)
+    check("the app opens", first.poll() is None)
+    check("a second click shows the same window", subprocess.run([str(app)], timeout=15).returncode == 0 and first.poll() is None)
+    user.PostMessageW(ctypes.c_void_p(window), 0x10, None, None)  # WM_CLOSE
+    check("and it closes", first.wait(10) == 0)
+
+
+def test_starter():
+    """FarmLink.exe, the program behind the desktop shortcut."""
+    stop_all()
+    starter, marker = starter_with(FriendSoundOutput=FRIEND_SOUND), GAME / "smapi-internal" / "StardewModdingAPI.crash.marker"
+    own_sound = sound.defaults()
+    if marker.exists():
+        raise RuntimeError(f"There is a real crash marker, so this test doesn't touch it: {marker}")
+    marker.touch()
+    host, friend = Copy("host"), Copy("friend")
+    host_starter, friend_starter = host.click_starter(starter), friend.click_starter(starter, "--farmlink-windowed")
+    time.sleep(1)
+    away = stream_takes_sound(own_sound)
+    check("your sound comes back when a stream takes it while the friend's game is still starting", away < 1 and friend_starter.poll() is None, f"{away:.2f} s")
+    host.connect_to_started()
+    friend.connect_to_started()
+    check("both copies open when they're started in the same moment", True, f"{time.monotonic() - host.started:.0f} s")
+    check("and right after a crash", not marker.exists())
+    check("your starter closes, the friend's stays", host_starter.wait(10) == 0 and friend_starter.poll() is None)
+
+    time.sleep(2)  # for the first sound
+    away = stream_takes_sound(own_sound)
+    check("and when a stream takes it later", away < 1, f"{away:.2f} s")
+    time.sleep(1)
+    sounds = host.state()["sound"], friend.state()["sound"]
+    check("each copy stays on its own sound output", FRIEND_SOUND in sounds[1] and FRIEND_SOUND not in sounds[0], " / ".join(sounds))
+
+    second = host.click_starter(starter)
+    check("a second click opens nothing new", second.wait(20) == 0 and host.state()["pid"] == host.pid and is_running(host.pid))
+    second = friend.click_starter(starter)
+    time.sleep(2)
+    check("starting the friend's copy again joins the open one", second.poll() is None and is_running(friend.pid))
+
+    friend.quit()
+    check("when the friend quits, the streaming program notices", (friend_starter.wait(10), second.wait(10)) == (0, 0))
+    host.quit()
+
+    normal = RUN / "normal game" / "Stardew Valley.exe"  # a harmless stand-in with the same name
+    normal.parent.mkdir(exist_ok=True)
+    shutil.copy(Path(os.environ["WINDIR"]) / "System32" / "ping.exe", normal)
+    game = subprocess.Popen([str(normal), "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=0x08000000)
+    try:
+        blocked = host.click_starter(starter)
+        text = message_box(blocked)
+        check("with a normal game open, it explains instead of opening a second one", blocked.wait(10) == 1 and "already open" in text, text.replace("\n", " "))
+    finally:
+        game.kill()
+        starter_with()
+
+
+def displays():
+    """The rectangles of all screens, the main one first."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_long * 4), ctypes.c_void_p)
+    def add(_, __, bounds, ___):
+        found.append(list(bounds.contents))
+        return True
+
+    ctypes.WinDLL("user32").EnumDisplayMonitors(None, None, add, None)
+    return sorted(found, key=lambda bounds: bounds[:2] != [0, 0])
+
+
+def test_fullscreen():
+    """The real thing: both copies fill a screen each, and the host's runs with Steam."""
+    main, other, *_ = displays()
+    stop_all()
+    host_settings(window_mode=0)
+    (RUN / "friend" / "startup_preferences").unlink(missing_ok=True)
+    (friend_settings := RUN / "mods-friend" / "FarmLink" / "config.json").write_text(json.dumps({"FriendSoundOutput": FRIEND_SOUND}))
+    host, friend = Copy("host"), Copy("friend")
+    try:
+        with ThreadPoolExecutor() as pool:
+            list(pool.map(lambda args: args[0].start(*args[1:], timeout=120), [(host, "--testdriver-steam"), (friend,)]))
+        host, friend = ready()
+        time.sleep(2)
+        for copy, bounds in ((host, main), (friend, other)):
+            check(f"{copy.role} fills {'the main screen' if bounds == main else 'the other screen'}", copy.state()["window"] == bounds, copy.state()["window"])
+        check("Steam is on for the host and off for the friend", "Steam logged on: True" in host.log() and "Steam logged on" not in friend.log())
+        sizes = host.state()["menuSize"], friend.state()["menuSize"]
+        check("the friend's menus are bigger, for a TV across the room", sizes == (1, 1.25), sizes)
+        sounds = host.state()["sound"], friend.state()["sound"]
+        check("each copy has its own sound output", FRIEND_SOUND in sounds[1] and FRIEND_SOUND not in sounds[0], " / ".join(sounds))
+        moved = push(host, friend, leftx=-1)
+        check("the streamed controller moves only the friend", moved == {"host": False, "friend": True} and not friend.state()["inFront"], moved)
+        check_speed(host, friend, seconds=8)
+        friend.tap("b")
+        friend.wait("the menu", lambda s: s["menu"] == "GameMenu", 5)
+        time.sleep(0.5)
+        screen.save(other, RUN / "pictures" / "other-screen.png")
+        host.picture("host-fullscreen")
+    finally:
+        stop_all()
+        host_settings(window_mode=1)
+        friend_settings.unlink()
+
+
+def test_untouched():
+    """The real farms and settings are the same as in the backup."""
+    real, backup = Path(os.environ["APPDATA"]) / "StardewValley", max(Path(MACHINE["backup"]).iterdir())
+    scan = lambda root: {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in root.rglob("*") if path.is_file()}
+    now, then = scan(real), scan(backup)
+    different = [name for name in then if now.get(name) != then[name]]
+    new = [name for name in now if name not in then and not name.startswith("ErrorLogs\\SMAPI")]
+    check("your own farms and settings weren't touched", not different and not new, f"{len(then)} files compared" if not different + new else different + new)
+
+
+GROUPS = {name[5:]: function for name, function in list(globals().items()) if name.startswith("test_")}
+
+if __name__ == "__main__":
+    avoid_faulty_processors()
+    guard = only_one_script()
+    chosen = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
+    if not chosen or "join" in chosen:  # joining for the first time needs an empty folder
+        stop_all()
+        prepare()
+    begin = time.monotonic()
+    try:
+        for name in chosen or GROUPS:
+            print(f"{name}: {GROUPS[name].__doc__}", flush=True)
+            try:
+                GROUPS[name]()
+            except (TimeoutError, RuntimeError) as problem:
+                check(f"{name} runs to the end", False, problem)
+        for role in ("host", "friend"):
+            problems = [line for line in Copy(role).problems() if "--no-terminal" not in line]
+            check(f"no warnings or errors in the {role}'s log", not problems, "\n".join(problems[:5]))
+    finally:
+        if "--keep" not in sys.argv:
+            stop_all()
+    failed = [what for what, ok in results if not ok]
+    print(f"\n{len(results) - len(failed)} of {len(results)} checks passed in {time.monotonic() - begin:.0f} s." + "".join(f"\n  FAILED: {what}" for what in failed))
+    sys.exit(bool(failed))

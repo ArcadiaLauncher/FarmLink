@@ -1,0 +1,34 @@
+# Changelog
+Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
+
+## [Unreleased]
+
+## [0.3.0] - 2026-12-23
+### Added
+- FarmLink has its own window: it shows what is ready, helps with what is missing, and opens the farm. Double-click `FarmLink.exe`, or put it on the desktop.
+- It sets up the streaming program by itself and keeps a copy of older settings.
+- It opens the stream's login page and PIN page in the browser once they answer.
+- A picture for the game in Moonlight.
+- A website with instructions for the PC and the Xbox.
+
+## [0.2.0] - 2026-12-23
+### Added
+- The streaming program is set up for the friend's copy: only that screen, only that sound, only a controller.
+- The host's music and voice chat stay on the host's own sound output while the friend plays.
+- A cover on the friend's screen until the game is there and after it closes, so the friend never sees the host's desktop.
+### Fixed
+- The friend's game could open behind another window on the second monitor. It now stays in front there, and comes back when it gets minimized.
+
+## [0.1.0] - 2026-12-22
+### Added
+- Host switch: opens the last co-op farm by itself.
+- Friend switch: joins that farm by itself as the same farmer, and waits or reconnects when it's closed.
+- The streamed controller only moves the friend; all other controllers only move the host.
+- The friend's copy keeps running at full speed in the background and never takes the mouse, keyboard or focus.
+- Faster controller response in the friend's copy.
+- Bigger menus for the friend at the first start (125%), made for a TV across the room.
+- Separate settings and an optional separate sound output for the friend.
+- One panel tells the friend what is going on: waiting, joining, the farm is busy, connection lost, no free cabin.
+- The friend's farmer leaves the farm after 2 minutes without a controller, so the host can go to bed, and returns by itself.
+- `FarmLink.exe` and a desktop shortcut. It opens the game without a black window, never opens a farm twice, and also starts after a crash.
+- Each copy needs about a third of a processor core. Without the fix for SMAPI's console it's more than one.

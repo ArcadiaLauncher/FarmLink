@@ -1,0 +1,28 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>portable</DebugType>
+    <!-- keeps the folders of the PC that built it out of the file -->
+    <PathMap>$(MSBuildProjectDirectory)=/farmlink</PathMap>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- Compile against the .NET 6 files that ship with the game, so building downloads nothing. -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <!-- The mod works with Windows' own window and input functions, so it only runs there. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute"><_Parameter1>windows</_Parameter1></AssemblyAttribute>
+  </ItemGroup>
+  <Target Name="RequireGamePath" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(GamePath)\StardewModdingAPI.dll')">
+    <Error Text="Build with tools/build.py, or pass -p:GamePath=(folder with Stardew Valley and SMAPI)." />
+  </Target>
+  <ItemGroup>
+    <Reference Include="$(GamePath)\System*.dll;$(GamePath)\mscorlib.dll;$(GamePath)\netstandard.dll;$(GamePath)\Microsoft.Win32.*.dll" Private="false" />
+    <Reference Include="$(GamePath)\Stardew Valley.dll;$(GamePath)\StardewValley.GameData.dll;$(GamePath)\StardewModdingAPI.dll;$(GamePath)\MonoGame.Framework.dll;$(GamePath)\Lidgren.Network.dll;$(GamePath)\xTile.dll" Private="false" />
+    <Reference Include="$(GamePath)\smapi-internal\0Harmony.dll;$(GamePath)\smapi-internal\SMAPI.Toolkit.CoreInterfaces.dll" Private="false" />
+  </ItemGroup>
+</Project>

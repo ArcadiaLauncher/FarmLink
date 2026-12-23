@@ -1,0 +1,74 @@
+![FarmLink](website/img/share.png)
+
+# FarmLink
+
+Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs on your PC, and only that copy is streamed to your friend's Xbox. FarmLink keeps the two copies apart and takes your friend straight into the farm.
+
+**[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. The website has the steps for the PC and for the Xbox.
+
+**Status:** 0.3.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
+
+FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.
+
+## Play
+
+| Who | Start | What happens |
+|---|---|---|
+| Host | FarmLink, then "Play" | Your last co-op farm opens. The first time you choose one. |
+| Friend | "Stardew Valley" in Moonlight on the Xbox | Joins the open farm, or waits until there is one. |
+
+Always start with FarmLink when your friend plays too. Opened any other way, the mod does nothing, so your normal game stays the same.
+
+Your friend's game fills your second monitor and stays in front there, so your friend never sees your other windows. A window that you open on that monitor is hidden behind the game; Windows+Shift+Left or Right moves it to your main monitor.
+
+The friend needs an empty cabin. A new farm made with "Host New Farm" already has one, and Robin builds more.
+
+If the friend's controller is gone for 2 minutes, because the connection dropped or its battery is empty, their farmer leaves the farm so that you can go to bed. It comes back to the same place by itself once the controller is back. After 10 minutes the friend's copy closes.
+
+### If something goes wrong
+
+- **Your friend's controller also moves you:** the game wasn't opened with FarmLink. Close it and start it there.
+- **The game doesn't open or disappears:** the reason is in the newest `SMAPI` file in `%APPDATA%\StardewValley\ErrorLogs`. The farm is as it was at the last night's save.
+- **The friend can't join:** there has to be an empty cabin, and nobody can join during a night, a festival or a wedding.
+
+## Settings
+
+`config.json` appears in the mod's folder after the first start.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `OnlyThisPc` | `true` | Only copies on this PC can join by IP address. Invites through Steam keep working. |
+| `StreamControllerIds` | `["045E:028E"]` | Which controllers belong to the friend: the kind the streaming program creates. The SMAPI log lists every controller it finds. |
+| `FriendSoundOutput` | empty | Part of the name of the friend's sound output. Empty is the Windows default. "Set up" in the app sets it to the output that gets streamed. |
+| `FriendDisplay` | `-1` | The screen for the friend's copy, counted from 0. `-1` is the first one that isn't your main screen. |
+| `FriendMenuSize` | `125` | Menu size in percent for the friend's first start. After that they change it in the game. |
+| `SkipProcessors` | empty | Processors that both copies stay off, for example `[2, 3]`. Only for a PC with a faulty processor core. |
+
+The friend's own settings are kept in `%APPDATA%\StardewValley\FarmLink\friend`. The farm itself is only saved by the host's copy, in the usual place.
+
+## Build and test
+
+Make `tools/machine.json` with the paths of your PC. `skipProcessors` can stay empty; `backup` is a folder with a copy of your saves, which the tests compare with.
+
+```json
+{ "gamePath": "C:\\...\\Stardew Valley", "dotnet": "C:\\Program Files\\dotnet\\dotnet.exe", "skipProcessors": [], "backup": "C:\\...\\Backups" }
+```
+
+```
+python tools/build.py             build
+python tools/build.py --install   build, copy into the game's Mods folder and put FarmLink on the desktop
+python tools/build.py --package   build the file that people download
+python tools/test.py              start two real copies on a throwaway farm and check everything
+```
+
+Building uses the files that come with the game and with Windows, and downloads nothing.
+
+## Where things live
+
+- `src/FarmLink/` the mod. `ModEntry.cs` shows what each copy gets. `Patches/` holds the changes to the game, one per file.
+- `src/FarmLink.Starter/` the app. It also starts the copies without SMAPI's black window, sets up Sunshine, keeps the host's sound output, and covers the friend's screen until the game is there.
+- `src/FarmLink.TestDriver/` a second mod that lets the tests control a copy. Never install it.
+- `website/` the website, plain files without a build step
+- `tools/` build and test scripts, and the scripts that draw the pictures and the font
+- `docs/decisions.md` why it works this way, `docs/known-issues.md` what doesn't yet, `docs/streaming.md` how the stream works

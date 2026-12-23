@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- .NET Framework is part of Windows, so the starter is one small file that needs nothing else. -->
+    <TargetFramework>net48</TargetFramework>
+    <FrameworkPathOverride>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>FarmLink</AssemblyName>
+    <RootNamespace>FarmLink.Starter</RootNamespace>
+    <Version>0.3.0</Version>
+    <ApplicationIcon>FarmLink.ico</ApplicationIcon>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>none</DebugType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.ServiceProcess" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Sunshine\*" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="FarmLink.ico" LogicalName="FarmLink.ico" />
+    <!-- the app looks like the website -->
+    <EmbeddedResource Include="..\..\website\fonts\farmlink.ttf" LogicalName="farmlink.ttf" />
+    <EmbeddedResource Include="..\..\website\img\logo.png;..\..\website\img\hills.png;..\..\website\img\hills-far.png;..\..\website\img\cloud1.png;..\..\website\img\cloud2.png" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+{
+  "env": {},
+  "apps": [
+    {
+      "name": "Stardew Valley",
+      "cmd": "\"{game}\\Mods\\FarmLink\\FarmLink.exe\" friend",
+      "detached": ["\"{game}\\Mods\\FarmLink\\FarmLink.exe\" cover"],
+      "working-dir": "{game}",
+      "image-path": "{poster}",
+      "auto-detach": false,
+      "wait-all": true,
+      "exit-timeout": 10
+    }
+  ]
+}
