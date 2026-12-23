@@ -212,7 +212,7 @@ internal sealed class App : Form
             }
             if (!StreamSetup.HasLogin || !File.Exists(SeenWarning))
             {
-                MessageBox.Show(this, "Your browser will say that the page isn't private. That's normal here: the page is on your own PC, and nobody on the internet has checked it.\n\nClick \"Advanced\", then \"Continue to localhost\"."
+                MessageBox.Show(this, "Your browser will show a warning first, such as \"Privacy error\". That's normal here: the page is on your own PC, and nobody on the internet has checked it.\n\nClick \"Advanced\" (or \"Help me understand\"), then the link that ends with \"localhost (unsafe)\"."
                     + (StreamSetup.HasLogin ? "" : "\n\nThen choose a user name and a password, and write them down."), Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 if (StreamSetup.HasLogin)
                     File.WriteAllText(SeenWarning, "");
