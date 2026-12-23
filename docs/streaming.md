@@ -1,6 +1,6 @@
 # How the stream works
 
-The steps for players are on the website. This is what happens behind them.
+The steps for players are on [the website](https://farmlinkstardew.vercel.app). This is what happens behind them.
 
 ## Programs
 

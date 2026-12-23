@@ -20,7 +20,7 @@ namespace FarmLink.Starter;
 /// <remarks>All sizes are in pixels of the pictures. Each of them is two or more real pixels, depending on the screen's scaling.</remarks>
 internal sealed class App : Form
 {
-    private const string Guide = "https://github.com/ArcadiaLauncher/FarmLink", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin";
+    private const string Guide = "https://farmlinkstardew.vercel.app", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin";
     private const string OneWindow = @"Local\FarmLink.App", Later = "Comes after the step above.", Title = "FarmLink", ShortcutName = "FarmLink.lnk";
     private const int PagePort = 47990, WideColumn = 344, RowTop = 88, RowHeight = 31, Rows = 5;
     private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60);
@@ -150,9 +150,9 @@ internal sealed class App : Form
         string[] devices = login ? StreamSetup.Devices : [];
         return
         [
-            hasGame ? new("Stardew Valley and SMAPI", "Found.", true) : new("Stardew Valley and SMAPI", "Put this folder into the game's Mods folder.", false, "Show me how", () => Open(Guide)),
+            hasGame ? new("Stardew Valley and SMAPI", "Found.", true) : new("Stardew Valley and SMAPI", "Put this folder into the game's Mods folder.", false, "Show me how", () => Open(Guide + "/#pc")),
             screen != "" ? new("Second monitor", screen, true) : new("Second monitor", "Connect one and switch it on.", false),
-            !installed ? new("Streaming", "Install Sunshine and ViGEmBus first.", false, "Show me how", () => Open(Guide))
+            !installed ? new("Streaming", "Install Sunshine and ViGEmBus first.", false, "Show me how", () => Open(Guide + "/#pc"))
                 : done ? new("Streaming", "Set up.", true, "Set up again", this.SetUp)
                 : new("Streaming", "One click. Windows asks for permission.", false, "Set up", this.SetUp),
             login ? new("Stream login", "Made.", true)

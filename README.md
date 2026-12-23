@@ -4,9 +4,9 @@
 
 Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs on your PC, and only that copy is streamed to your friend's Xbox. FarmLink keeps the two copies apart and takes your friend straight into the farm.
 
-**[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. The website has the steps for the PC and for the Xbox.
+**[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. **[The website](https://farmlinkstardew.vercel.app)** has the steps for the PC and for the Xbox.
 
-**Status:** 0.3.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Status:** 0.3.1, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
 **Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
 
 FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.

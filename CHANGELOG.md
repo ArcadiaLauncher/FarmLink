@@ -3,6 +3,10 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+### Changed
+- "Help" and "Show me how" open the website with the steps.
+
 ## [0.3.0] - 2026-12-23
 ### Added
 - FarmLink has its own window: it shows what is ready, helps with what is missing, and opens the farm. Double-click `FarmLink.exe`, or put it on the desktop.
