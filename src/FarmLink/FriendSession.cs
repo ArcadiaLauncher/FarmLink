@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.NetworkInformation;
+using System.Threading;
 using HarmonyLib;
 using Microsoft.Xna.Framework.Input;
 using StardewModdingAPI;
@@ -151,9 +152,18 @@ internal sealed class FriendSession
         menu.timerToLoad = 1;
     }
 
+    /// <summary>Whether the starter says that the stream has broken off. The friend's controller stays plugged in even then.</summary>
+    private static bool NobodyWatches()
+    {
+        if (!EventWaitHandle.TryOpenExisting(@"Local\FarmLink.NobodyWatches", out EventWaitHandle? nobody))
+            return false; // this copy wasn't started by a stream
+        using (nobody)
+            return nobody.WaitOne(0);
+    }
+
     private void WatchController()
     {
-        this.hasController = Enumerable.Range(0, 4).Any(slot => GamePad.GetState(slot).IsConnected);
+        this.hasController = !NobodyWatches() && Enumerable.Range(0, 4).Any(slot => GamePad.GetState(slot).IsConnected);
         if (this.hasController)
             this.lastController = DateTime.UtcNow;
 
@@ -162,7 +172,7 @@ internal sealed class FriendSession
             Quit();
         else if (Context.IsWorldReady && away > LeaveAfter && !Game1.newDay && !this.leavingBecauseAway)
         {
-            this.monitor.Log("There has been no controller for a while, so the friend's farmer leaves the farm until it's back.", LogLevel.Info);
+            this.monitor.Log("There has been no controller or no stream for a while, so the friend's farmer leaves the farm until it's back.", LogLevel.Info);
             this.leavingBecauseAway = true;
             Game1.activeClickableMenu?.emergencyShutDown(); // puts an item in the hand back into the inventory
             Game1.ExitToTitle();

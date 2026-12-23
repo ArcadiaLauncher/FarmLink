@@ -108,6 +108,8 @@ a:hover { color: #b3202e; }
 .answers a:hover, .answers a:focus-visible { background: #ffe9b0; box-shadow: 0 0 0 3px #b14e05; color: var(--ink); outline: 0; }
 .answers a::before { content: ">"; margin-right: 10px; color: #a3121f; }
 figure { margin: 0; text-align: center; }
+.shot { margin: 12px 0; }
+.shot img { width: 100%; height: auto; border: 4px solid var(--ink); }
 .face { display: block; border: 12px solid; border-image: url(/img/sign.png) 4 / 12px; background: linear-gradient(var(--zenith), #cfeefa) padding-box; line-height: 0; image-rendering: pixelated; }
 .face img { width: 180px; height: 180px; }
 figcaption { display: inline-block; font-weight: 700; margin-top: 6px; padding: 0 14px; border: 6px solid; border-image: url(/img/note.png) 4 fill / 12px; image-rendering: pixelated; }
@@ -128,6 +130,7 @@ main, footer { position: relative; background: var(--earth) var(--soil) 50% 0 / 
 /* ---------- the instructions, like the tabs of the game's menu */
 
 .book { max-width: 860px; margin: 0 auto; }
+.book > .panel { scroll-margin-top: 110px; } /* a link to one of them also shows the tabs */
 .tabs { display: flex; gap: 6px; padding: 0 24px; position: relative; margin-bottom: -9px; }
 .tabs a { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); text-decoration: none; border: 12px solid; border-bottom-width: 9px; border-image: url(/img/sign.png) 4 fill / 12px; padding: 2px 8px 6px; }
 .tabs a img { width: 36px; height: auto; }

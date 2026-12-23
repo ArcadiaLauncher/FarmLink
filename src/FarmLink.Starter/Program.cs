@@ -18,6 +18,8 @@ namespace FarmLink.Starter;
 ///   FarmLink.exe friend    opens the friend's copy and stays until it closes, so the streaming program knows when they stop playing.
 ///   FarmLink.exe cover     fills the friend's screen until the game is there, and again after it.
 ///   FarmLink.exe setup     gives the streaming program its settings. Needs administrator rights.
+///   FarmLink.exe add-phone --zip=<file>   unpacks Moonlight Web, for playing in a phone's browser.
+///   FarmLink.exe allow-phone              lets phones at home reach it. Needs administrator rights.
 ///   FarmLink.exe shortcut  puts the window on the desktop and into the Start menu, where the search in the taskbar finds it.
 /// Anything after 'host' or 'friend' is passed on to the game.
 /// </remarks>
@@ -46,6 +48,10 @@ internal static class Program
                     return 0;
                 case "setup":
                     return StreamSetup.Run(args);
+                case "allow-phone":
+                    return PhonePlay.Allow();
+                case "add-phone":
+                    return PhonePlay.AddFromCommand(args);
                 case "shortcut":
                     Shortcuts.Add(Shortcuts.Desktop);
                     Shortcuts.Add(Shortcuts.StartMenu);
@@ -57,8 +63,10 @@ internal static class Program
                 return 0;
             }
             if (role != "host" && role != "friend")
-                throw new ArgumentException("Start this without anything, or with 'host', 'friend', 'cover', 'setup' or 'shortcut'.");
+                throw new ArgumentException("Start this without anything, or with 'host', 'friend', 'cover', 'setup', 'add-phone', 'allow-phone' or 'shortcut'.");
 
+            StreamSetup.UseTestFolder(args);
+            using StreamWatch? watch = role == "friend" ? new StreamWatch() : null;
             using EventWaitHandle? plays = role == "friend" ? new EventWaitHandle(false, EventResetMode.ManualReset, Cover.FriendPlays) : null;
             if (role == "friend")
                 KeepHostSound(); // first, because the streaming program changes the sound output soon after it starts this
@@ -69,7 +77,7 @@ internal static class Program
             if (role == "host")
                 BringToFront(game);
             else
-                WaitUntilClosed(game);
+                WaitUntilClosed(game, watch!);
             return 0;
         }
         catch (Exception ex)
@@ -159,7 +167,7 @@ internal static class Program
         // After a crash SMAPI asks for a key press in its console before it starts again. Its log of the crash stays.
         File.Delete(Path.Combine(folder, "smapi-internal", "StardewModdingAPI.crash.marker"));
 
-        string[] arguments = new[] { "--no-terminal", "--farmlink-" + role }.Concat(extra.Where(arg => !arg.StartsWith(GameFolderSwitch))).ToArray();
+        string[] arguments = new[] { "--no-terminal", "--farmlink-" + role }.Concat(extra.Where(arg => !arg.StartsWith(GameFolderSwitch) && !arg.StartsWith(StreamSetup.FolderSwitch))).ToArray();
         Process game = Process.Start(new ProcessStartInfo(exe, string.Join(" ", arguments.Select(Quote)))
         {
             WorkingDirectory = folder,
@@ -183,11 +191,12 @@ internal static class Program
         return game;
     }
 
-    private static void WaitUntilClosed(Process game)
+    private static void WaitUntilClosed(Process game, StreamWatch watch)
     {
         Stopwatch withoutWindow = new();
         while (!game.WaitForExit(1000))
         {
+            watch.Look();
             if (HasWindow(game))
                 withoutWindow.Reset();
             else if (withoutWindow.Elapsed > WindowMayBeGone)

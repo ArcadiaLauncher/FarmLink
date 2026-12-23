@@ -11,7 +11,9 @@ import hashlib
 import json
 import os
 import random
+import secrets
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
@@ -23,7 +25,9 @@ from types import SimpleNamespace
 import pad
 import screen
 import sound
-from common import GAME, avoid_faulty_processors, build
+import stream
+from common import GAME, ROOT, avoid_faulty_processors, build
+from phone import Phone
 from game import LOGS, RUN, Copy, host_settings, is_running, only_one_script, prepare, stop_all, wait_until_closed
 
 STREAM, SERIES_X = "045E:028E", "045E:0B12"  # the streaming program's controller, and one of the host's own
@@ -54,6 +58,8 @@ def ready():
         if not state["inWorld"]:
             host.ask("new farm", "Hosty", cabins=2)
     host.wait("the farm", lambda s: s["inWorld"])
+    if friend.state()["waiting"] == "Away" and not friend.state()["plugged"]:  # its farmer left because an earlier test took the controller away
+        friend.ask("plug", STREAM)
     if friend.wait("joining", lambda s: s["inWorld"])["menu"] == "CharacterCustomization":
         friend.ask("finish farmer", "Buddy")
     host.wait("both farmers", lambda s: len(s["online"]) == 2)
@@ -350,6 +356,32 @@ def test_away():
     wait_until_closed(friend.pid)
     check("a copy that nobody uses any more closes", True)
 
+    # Sunshine leaves the controller plugged in when the connection breaks off, but its log says that nobody is there
+    folder = RUN / "broken stream"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    log = folder / "sunshine.log"
+    log.write_text("[time]: Info: CLIENT DISCONNECTED\n")  # from an earlier stream, so it doesn't count
+    stream_says = lambda what: log.open("a").write(f"[time]: Info: CLIENT {what}\n")
+    friend = Copy("friend")
+    starter = friend.click_starter(starter_with(), "--farmlink-windowed", f"--folder={folder}")
+    friend.connect_to_started()
+    friend.ask("plug", STREAM)
+    stream_says("CONNECTED")
+    friend.wait("the farm", lambda s: s["canMove"], 60)
+    friend.ask("away limits", leave=3, close=600)
+    time.sleep(5)
+    check("while somebody watches, the farmer stays", friend.state()["inWorld"])
+    stream_says("DISCONNECTED")
+    friend.wait("the 'you were away' screen", lambda s: s["waiting"] == "Away", 15)
+    host.wait("being alone", lambda s: len(s["online"]) == 1, 15)
+    check("when the stream breaks off, the farmer leaves although the controller stays plugged in", friend.state()["pads"] == 1)
+    stream_says("CONNECTED")
+    friend.wait("back in the farm", lambda s: s["canMove"], 30)
+    check("and it returns with the stream", farmer_id(friend) == mine)
+    friend.quit()
+    check("the starter ends with the game", starter.wait(10) == 0)
+
 
 def farmer_id(copy):
     return copy.state()["me"]["id"]
@@ -589,8 +621,184 @@ def app_window(process, title="FarmLink (test)"):
     raise TimeoutError("FarmLink's window didn't open.")
 
 
+PHONE_LAG = """window.lag = async (tries) => {
+  const video = document.querySelector('.video-stream'), small = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }), brush = small.getContext('2d', { willReadFrequently: true });
+  const look = () => { brush.drawImage(video, 0, 0, 64, 36); return brush.getImageData(0, 0, 64, 36).data; };
+  const differs = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i] - b[i]); return sum / (a.length / 4) > 6; };
+  const button = document.querySelector('[data-id=menu]'), at = button.getBoundingClientRect(), found = [];
+  const touch = (kind) => button.dispatchEvent(new PointerEvent(kind, { pointerId: 77, pointerType: 'touch', bubbles: true, clientX: at.x + 9, clientY: at.y + 9 }));
+  for (let i = 0; i < tries; i++) {
+    await new Promise(go => setTimeout(go, 450 + Math.random() * 50));
+    const before = look(), start = performance.now();
+    touch('pointerdown');
+    setTimeout(() => touch('pointerup'), 60);
+    found.push(await new Promise(done => {
+      const limit = setTimeout(() => done(null), 1200);
+      const next = () => { if (differs(look(), before)) { clearTimeout(limit); done(performance.now() - start); } else video.requestVideoFrameCallback(next); };
+      video.requestVideoFrameCallback(next);
+    }));
+  }
+  return found;
+}"""
+
+
+def test_phone():
+    """Playing in a phone's browser: the app adds Moonlight Web, the touch controls work with several fingers, and only the friend moves."""
+    package = ROOT / "downloads" / "moonlight-web-x86_64-pc-windows-gnu.zip"
+    if not package.exists() or not (stream.HOME / "sunshine.exe").exists():
+        print(f"  left out: needs Sunshine and {package.relative_to(ROOT)}")
+        return
+    place = RUN / "phone"
+    shutil.rmtree(place, ignore_errors=True)
+    home, config = place / "Mods" / "FarmLink", place / "sunshine"
+    home.mkdir(parents=True)
+    config.mkdir()
+    app = home / "FarmLink.exe"
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    (home / "game-stays-closed.txt").touch()
+
+    broken = place / "broken.zip"
+    broken.write_bytes(package.read_bytes()[:-1] + b"x")
+    refused = subprocess.Popen([str(app), "add-phone", f"--zip={broken}"])
+    message = message_box(refused)
+    refused.wait(10)
+    check("a wrong or damaged file is refused", "right file" in message and not (home / "phone").exists(), message)
+    check("the right file is added", subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60).returncode == 0)
+    settings = home / "phone" / "server" / "config.json"
+    normal = json.loads(settings.read_text("utf-8"))
+    check("it asks no server on the internet", normal["webrtc"]["ice_servers"] == [])
+    settings.write_text(settings.read_text("utf-8").replace("0.0.0.0:8087", "127.0.0.1:8091").replace("47989", str(stream.PORT)), "utf-8")  # only for this PC, and the test's Sunshine
+
+    def answers():
+        try:
+            with socket.create_connection(("127.0.0.1", 8091), 0.5):
+                return True
+        except OSError:
+            return False
+
+    def soon(what, seconds=10):
+        end = time.monotonic() + seconds
+        while not (found := what()) and time.monotonic() < end:
+            time.sleep(0.1)
+        return found
+
+    host, friend = ready()
+    window = sunshine = phone = None
+    farmlink = subprocess.Popen([str(app), "app", f"--folder={config}"])
+    try:
+        window = app_window(farmlink)
+        check("it starts together with the app", soon(answers))
+        sunshine = stream.TestStream(place / "stream")
+        for copy in (host, friend):
+            copy.ask("unplug")
+        phone = Phone()
+        page = "http://phone.test:8091/"  # an ordinary address, because browsers allow more on 127.0.0.1 than a real phone gets
+        phone.open(page)
+        phone.wait("!$('login').hidden")
+        name, word = "tester", secrets.token_hex(8)
+        phone.run(f"(() => {{ const form = $('login'); form.name.value = '{name}'; form.password.value = '{word}'; form.requestSubmit(); }})()")
+        phone.wait("!$('pair').hidden", 30)
+        pin = phone.wait("/^\\d{4}$/.test($('pin').textContent) && $('pin').textContent")
+        check("the PC lists the phone under the name on the page", sunshine.type_pin(pin) == "farmlink")
+        phone.wait("!$('ready').hidden", 20)
+        phone.run("$('go').click()")
+        begun = time.monotonic()
+        size = phone.wait("(() => { const video = document.querySelector('.video-stream'); return video?.videoWidth > 300 && [video.videoWidth, video.videoHeight]; })()", 25)
+        picture = time.monotonic() - begun
+        check("the picture comes in 1080p", size == [1920, 1080], size)
+        friend.wait("the phone's controller", lambda s: s["pads"] == 1, 15)
+        print(f"    picture after {picture:.1f} s, controls after {time.monotonic() - begun:.1f} s")
+        check("only the friend gets the phone's controller", host.state()["pads"] == 0)
+
+        pressed = lambda: phone.run("(() => { const pad = navigator.getGamepads()[0]; return { axes: pad.axes.map(Math.round), buttons: pad.buttons.flatMap((button, i) => button.pressed ? [i] : []) }; })()")
+        here, there = spot(host), spot(friend)
+        phone.down(1, 120, 260)
+        phone.move(1, 170, 260)
+        phone.down(2, *phone.middle("[data-id=tool]"))
+        phone.down(3, *phone.middle("[data-id=do]"))
+        both = pressed()
+        phone.picture(place / "playing.png")
+        phone.up(3)
+        time.sleep(0.15)
+        one = pressed()
+        phone.up(2)
+        phone.up(1)
+        time.sleep(0.15)
+        check("three fingers at once: walk, tool and do", both["axes"][:2] == [1, 0] and len(both["buttons"]) == 2, both)
+        check("each finger lets go of its own button", one["axes"][:2] == [1, 0] and len(one["buttons"]) == 1 and pressed() == {"axes": [0, 0, 0, 0], "buttons": []}, one)
+        if friend.state()["menu"]:
+            friend.ask("close menu")
+        for way in (-50, 50, -50):
+            phone.down(1, 160, 260)
+            phone.move(1, 160 + way, 260)
+            time.sleep(0.5)
+            phone.up(1)
+        check("the friend's farmer walks", spot(friend) != there, there)
+        check("the host's doesn't", spot(host) == here, here)
+        phone.down(1, 120, 260)
+        phone.move(1, 170, 260)
+        phone.run("dispatchEvent(new Event('blur'))")
+        check("switching to another app stops walking", pressed()["axes"] == [0, 0, 0, 0])
+        phone.up(1)
+
+        class Point(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+        def pointer():
+            point = Point()
+            ctypes.windll.user32.GetCursorPos(ctypes.byref(point))
+            return point.x, point.y
+
+        def stays():
+            before = pointer()
+            phone.down(1, 480, 200)
+            phone.move(1, 520, 160)
+            time.sleep(0.5)
+            phone.up(1)
+            return pointer() == before
+
+        check("aiming doesn't move the host's mouse", any(stays() for _ in range(4)))  # several tries, because somebody may be using the mouse
+
+        for button, menu in (("menu", "GameMenu"), ("craft", "GameMenu")):
+            phone.tap(f"[data-id={button}]", 0.1)
+            friend.wait(f"the menu after {button}", lambda s: s["menu"] == menu, 5)
+            time.sleep(0.1)  # the game looks 60 times a second, and a finger can't be faster than that either
+            phone.tap("[data-id=menu]", 0.1)
+            friend.wait("no menu", lambda s: s["menu"] is None, 5)
+            time.sleep(0.1)
+        check("menu and craft open and close the friend's menu", host.state()["menu"] is None)
+        phone.tap("[data-id=gear]")
+        time.sleep(0.2)
+        check("the settings open", not phone.run("document.querySelector('.panel').hidden"))
+        phone.picture(place / "settings.png")
+        phone.tap("[data-do=close]")
+        phone.run(PHONE_LAG)
+        lags = phone.run("lag(20)")
+        seen = [lag for lag in lags if lag]
+        check("the picture answers a finger within 80 ms", len(seen) >= 18 and statistics.median(seen) < 80, lags)
+        print(f"    middle {statistics.median(seen or [0]):.0f} ms, slowest {max(seen or [0]):.0f} ms, on this PC without a network")
+        gone = lambda: "CLIENT DISCONNECTED" in (place / "stream" / "sunshine.log").read_text("utf-8", "replace")
+        before = gone()
+        phone.open("about:blank")
+        check("leaving the page ends the stream at once", not before and soon(gone, 5))
+        phone.close()
+        phone = None
+        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(window), 0x10, None, None)
+        check("it closes together with the app", farmlink.wait(10) == 0 and soon(lambda: not answers()))
+    finally:
+        if phone:
+            phone.picture(place / "stopped-here.png")
+            phone.close()
+        farmlink.kill()
+        if sunshine:
+            sunshine.close()
+        for copy in (host, friend):
+            copy.ask("plug", STREAM)
+
+
 def test_app():
     """FarmLink's window, and the settings it gives to Sunshine. Works on copies, so the real Sunshine stays as it is."""
+    stop_all()  # the app doesn't open the game when one is already open
     home, config = RUN / "app" / "Mods" / "FarmLink", RUN / "app" / "sunshine"
     shutil.rmtree(RUN / "app", ignore_errors=True)
     home.mkdir(parents=True)

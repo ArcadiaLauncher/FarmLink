@@ -8,10 +8,12 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 import scene
+import touch
 
 ROOT = Path(__file__).parents[1]
 IMG = ROOT / "website" / "img"
 APP = ROOT / "src/FarmLink.Starter/Pictures"
+PHONE = ROOT / "phone" / "img"
 PLUM, BARK, WOOD, AMBER, GLOW = "#3b1a2c", "#853605", "#b14e05", "#dc7b05", "#fa9305"
 PAPER, CREAM, SKIN = "#fdbc6e", "#ffe9b0", "#f4b183"
 LEAF = ["#0f3d34", "#1b6b38", "#3a9a35", "#7ec83a", "#c9ee5f"]
@@ -224,6 +226,21 @@ gwwwgg....ggwwdg
 .gwgg......ggdg.
 ..gg........gg..
 """, {"g": GRAY[1], "w": GRAY[4], "d": GRAY[3], "k": GRAY[0], "G": LEAF[2], "y": "#ffd23f", "b": "#3f8fd6", "r": "#e0413c"}),
+    "phone": ("""
+...gggggggggg...
+..gkkkkkkkkkkg..
+..gkkkkggkkkkg..
+..gccccccccccg..
+..gcfccccccccg..
+..gcccccccyccg..
+..gcccGccyyycg..
+..gccGGGccyccg..
+..gcGGGGGccccg..
+..gGGGGGGGGGGg..
+..gccccccccccg..
+..gkkkkwwkkkkg..
+...gggggggggg...
+""", {"g": GRAY[1], "k": GRAY[0], "w": GRAY[3], "c": "#6cc5f0", "f": "#e6fbff", "y": "#ffd23f", "G": LEAF[2]}),
     "router": ("""
 ...b........b...
 ..b...b..b...b..
@@ -632,7 +649,7 @@ def smoke():
 
 
 def main():
-    for folder in (IMG, APP):
+    for folder in (IMG, APP, PHONE):
         folder.mkdir(parents=True, exist_ok=True)
         for old in folder.glob("*.png"):
             old.unlink()
@@ -659,13 +676,17 @@ def main():
         people = (("farmer1", 314, 53), ("farmer2", 336, 53), ("chicken", 359, 54))
         save(everybody(picture.crop((left, top, left + 368, top + tall)), pictures, left, top, people), APP / f"farm-{season}.png")
     save(farms["spring"][1].crop((left, top, left + 368, top + tall)), APP / "farm-lit.png")
-    for name in ("logo", "slot", "frame", "note", "tick", "home", "screens", "router", "key", "pad", *(f"{kind}-{season}" for kind in ("soil", "edge") for season in farms)):
+    for name in ("logo", "slot", "frame", "note", "tick", "home", "screens", "router", "key", "pad", "phone", *(f"{kind}-{season}" for kind in ("soil", "edge") for season in farms)):
         save(pictures[name], APP / f"{name}.png")
+
+    for name, picture in touch.pictures(new, rgb, grid).items():
+        save(picture, PHONE / f"{name}.png")
 
     icon, _ = new(32, 32)
     mark = pictures["mark"].crop(pictures["mark"].getbbox())
     icon.alpha_composite(mark, ((32 - mark.width) // 2, (32 - mark.height) // 2))
-    icon.resize((256, 256), Image.NEAREST).save(IMG / "icon.png", optimize=True)
+    for folder in (IMG, PHONE):
+        icon.resize((256, 256), Image.NEAREST).save(folder / "icon.png", optimize=True)
     icon.resize((256, 256), Image.NEAREST).save(APP.parent / "FarmLink.ico", sizes=[(size, size) for size in (16, 32, 48, 64, 128, 256)])
     share(farms["spring"][0], pictures).convert("RGB").save(IMG / "share.png", optimize=True)
     poster(farms["spring"][0], pictures).save(APP.parent / "Sunshine/poster.png", optimize=True)

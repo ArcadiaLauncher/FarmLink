@@ -21,6 +21,7 @@ from pathlib import Path
 from common import GAME, ROOT, avoid_faulty_processors, deploy, no_protected_game
 
 RUN = ROOT / "test-run"
+REMEMBERING = threading.Lock()
 PORTS = {"host": 50101, "friend": 50102}
 LOGS = Path(os.environ["APPDATA"]) / "StardewValley" / "ErrorLogs"
 NO_CONSOLE = 0x08000000
@@ -171,9 +172,10 @@ def only_one_script():
 
 def remember(role, pid):
     path = RUN / "running.json"
-    running = json.loads(path.read_text()) if path.exists() else {}
-    running[role] = pid
-    path.write_text(json.dumps(running))
+    with REMEMBERING:  # both copies can start at the same time
+        running = json.loads(path.read_text()) if path.exists() else {}
+        running[role] = pid
+        path.write_text(json.dumps(running))
 
 
 def is_running(pid):

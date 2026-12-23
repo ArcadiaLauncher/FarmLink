@@ -3,6 +3,13 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+### Added
+- Your friend can play on a phone, in its browser: a joystick where the thumb lands, big buttons for tools, talking, crafting and the menu, and aiming by dragging. Size, place and see-through can be changed.
+- FarmLink helps to add it, shows a code for the phone's camera, and leads to the PIN. It works in your home network.
+### Fixed
+- When the friend's connection breaks off, their farmer now really leaves the farm after 2 minutes, so the host can go to bed. Sunshine keeps the controller plugged in, which looked as if the friend was still there.
+
 ## [0.4.0] - 2026-12-23
 ### Added
 - The search in the taskbar finds FarmLink, also as "Farm Link".

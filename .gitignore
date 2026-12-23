@@ -1,6 +1,7 @@
 bin/
 obj/
 test-run/
+downloads/
 tools/machine.json
 __pycache__/
 .vercel/

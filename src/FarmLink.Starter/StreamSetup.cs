@@ -16,7 +16,8 @@ namespace FarmLink.Starter;
 internal static class StreamSetup
 {
     public const string SteamSpeakers = "Steam Streaming Speakers"; // an output that nobody hears on the PC
-    private const string Service = "SunshineService", ControllerDriver = "ViGEmBus", Backup = ".before-farmlink", FolderSwitch = "--folder=";
+    private const string Service = "SunshineService", ControllerDriver = "ViGEmBus", Backup = ".before-farmlink";
+    public const string FolderSwitch = "--folder=";
     private static readonly TimeSpan ServiceLimit = TimeSpan.FromSeconds(60), ScreensLimit = TimeSpan.FromSeconds(60);
     private static readonly UTF8Encoding NoMark = new(false);
 

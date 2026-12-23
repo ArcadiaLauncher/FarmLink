@@ -197,6 +197,8 @@ internal sealed class Driver : Mod
             case "state": command.Answer.SetResult(this.State()); return;
             case "speed": command.Answer.SetResult(this.Speed()); return;
             case "plug":
+                if (this.pads.TryGetValue(padName, out VirtualPad? before))
+                    before.Unplug(); // otherwise it would stay plugged in, and nothing could remove it any more
                 this.pads[padName] = new VirtualPad(Convert.ToUInt16(text.Split(':')[0], 16), Convert.ToUInt16(text.Split(':')[1], 16), $"Test controller ({padName})");
                 break;
             case "unplug":

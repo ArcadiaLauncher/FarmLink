@@ -39,7 +39,7 @@ They are in `src/FarmLink.Starter/Sunshine/`, and "Set up" in the app writes the
 
 - [ ] The device only ever shows the cover and the friend's game, also at the start and the end
 - [ ] It plays only the friend's game, and the host's music stays on the host's output
-- [ ] The controller only moves the friend, and disappears when the stream ends (D-007)
+- [ ] The controller only moves the friend. When the connection breaks off, their farmer leaves after 2 minutes (D-007)
 - [ ] The friend's screen goes to 120 Hz and back
 - [ ] The delay in Moonlight's statistics
 - [ ] The names of the Xbox app's settings on the website, which were read in its source code

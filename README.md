@@ -6,7 +6,7 @@ Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs 
 
 **[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. **[The website](https://farmlinkstardew.vercel.app)** has the steps for the PC and for the Xbox.
 
-**Status:** 0.4.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Status:** 0.5.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
 **Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
 
 FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.
@@ -17,6 +17,8 @@ FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft
 |---|---|---|
 | Host | FarmLink, then "Play" | Your last co-op farm opens. The first time you choose one. |
 | Friend | "Stardew Valley" in Moonlight on the Xbox | Joins the open farm, or waits until there is one. |
+
+A friend can also play on a phone, in its browser, with touch controls made for this game: see [Play on a phone](#play-on-a-phone).
 
 Always start with FarmLink when your friend plays too. Opened any other way, the mod does nothing, so your normal game stays the same.
 
@@ -31,6 +33,14 @@ If the friend's controller is gone for 2 minutes, because the connection dropped
 - **Your friend's controller also moves you:** the game wasn't opened with FarmLink. Close it and start it there.
 - **The game doesn't open or disappears:** the reason is in the newest `SMAPI` file in `%APPDATA%\StardewValley\ErrorLogs`. The farm is as it was at the last night's save.
 - **The friend can't join:** there has to be an empty cabin, and nobody can join during a night, a festival or a wedding.
+
+## Play on a phone
+
+The row "Play on a phone" in FarmLink adds [Moonlight Web](https://github.com/MrCreativ3001/moonlight-web-stream) 3.1.1 (GPL-3.0, by MrCreativ3001 and others; you download it from its own page) and puts FarmLink's start page and touch controls into it. It runs as long as FarmLink is open, in `Mods/FarmLink/phone`, and needs no app on the phone.
+
+- It only works in your home network: "Add it" opens Windows' firewall for devices there and for nobody else. The page has no encryption, so never forward its port (8087) in your router.
+- The touch controls act as a controller. The mouse and the keyboard of the PC stay closed for the phone.
+- They hide while a real controller is used on the phone.
 
 ## Settings
 
@@ -62,6 +72,8 @@ python tools/build.py --package   build the file that people download
 python tools/test.py              start two real copies on a throwaway farm and check everything
 ```
 
+The group `phone` needs Sunshine, Microsoft Edge and Moonlight Web's zip file in `downloads/`. Without them it's left out.
+
 Building uses the files that come with the game and with Windows, and downloads nothing.
 
 ## Where things live
@@ -69,6 +81,7 @@ Building uses the files that come with the game and with Windows, and downloads 
 - `src/FarmLink/` the mod. `ModEntry.cs` shows what each copy gets. `Patches/` holds the changes to the game, one per file.
 - `src/FarmLink.Starter/` the app. It also starts the copies without SMAPI's black window, sets up Sunshine, keeps the host's sound output, and covers the friend's screen until the game is there.
 - `src/FarmLink.TestDriver/` a second mod that lets the tests control a copy. Never install it.
+- `phone/` the start page and the touch controls for a phone's browser. The app contains them.
 - `website/` the website, plain files without a build step
 - `tools/` build and test scripts, and the scripts that draw the pictures and the font
 - `docs/decisions.md` why it works this way, `docs/known-issues.md` what doesn't yet, `docs/streaming.md` how the stream works

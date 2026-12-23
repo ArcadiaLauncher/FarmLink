@@ -41,7 +41,7 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 **Status:** accepted
 **Context:** When a stream drops, the friend's copy keeps running. The game only ends a day when every farmer is in bed, so the host would be stuck.
 **Decision:** After 2 minutes without a controller the farmer leaves the farm, and joins again when there is a controller. After 10 minutes the copy closes.
-**Consequences:** The game puts a returning farmer back in the same place on the same day. It relies on the streaming program removing its controller when the stream ends, which is still to be checked in step 2.
+**Consequences:** The game puts a returning farmer back in the same place on the same day. Checked on 2026-12-23: this Sunshine keeps the controller plugged in as long as the game runs. So the starter follows Sunshine's log and tells the mod when nobody is connected.
 
 ## D-008: Sunshine with the ViGEmBus controller driver (2026-12-22)
 **Status:** accepted, installed on 2026-12-23
@@ -78,3 +78,9 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 **Context:** After the setup, most people open FarmLink only to play, and still had to click Play.
 **Decision:** The app starts the host's copy by itself, once for each time somebody opens the app. It doesn't while the streaming isn't set up or a game is already open. The tick at the bottom turns it off, by leaving `game-stays-closed.txt` next to the program. It also puts itself into the Start menu, because the search in the taskbar only finds programs there.
 **Consequences:** One search and one Enter are enough to play. SMAPI's own settings file isn't used for the tick, because the mod rewrites that file.
+
+## D-014: Touch controls in the phone's browser, not in Moonlight's app (2026-12-23)
+**Status:** accepted
+**Context:** On a phone, Moonlight's app only offers its own touch controls, which are made for no game in particular. They can't be replaced from outside. Drawing buttons in the game doesn't help either: the app turns all fingers into one mouse pointer, and Sunshine ignores the mouse so that nobody can move the host's.
+**Decision:** The phone opens a page from Moonlight Web, a separate free program that streams from Sunshine to a browser. FarmLink adds its own start page and touch controls, which pretend to be a controller. FarmLink runs it, and everybody downloads it from its own page.
+**Consequences:** No app on the phone, and D-003 stays true: a phone is just another streamed controller. The controls depend on one version of Moonlight Web, so FarmLink checks the file's fingerprint and accepts no other. The page has no encryption, so the firewall rule only lets in the home network. Playing from another house on a phone would need a certificate and more ports.

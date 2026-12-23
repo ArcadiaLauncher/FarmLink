@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FarmLink</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="FarmLink">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#3a7fd0">
+<link rel="icon" href="farmlink/icon.png">
+<link rel="apple-touch-icon" href="farmlink/icon.png">
+<link rel="stylesheet" href="play.css">
+</head>
+<body>
+<main>
+  <img class="logo" src="farmlink/logo.png" alt="FarmLink">
+  <section class="paper" id="wait"><p role="status">One moment...</p></section>
+
+  <form class="paper" id="login" hidden>
+    <h1>Who's playing?</h1>
+    <p>First time here? Think of a name and a password now. After that, only somebody who knows them gets in.</p>
+    <label>Name <input name="name" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="wrong" role="alert"></p>
+    <button>Go</button>
+  </form>
+
+  <section class="paper" id="pair" hidden>
+    <h1>Connect this phone once</h1>
+    <ol>
+      <li>On the PC, click <b>Show code</b> in FarmLink, then <b>Type the PIN</b>.</li>
+      <li>Choose <b>farmlink</b> in the list and type this number: <output id="pin">....</output></li>
+      <li>Give it any name and press Send.</li>
+    </ol>
+    <p>This page goes on by itself.</p>
+  </section>
+
+  <section class="paper" id="ready" hidden>
+    <h1>The farm is ready!</h1>
+    <a class="go" id="go" href="#">Play</a>
+    <p id="home-tip" hidden>Tip: tap <b>Share</b>, then <b>Add to Home Screen</b>. Opened from there, the game fills the whole screen.</p>
+  </section>
+
+  <section class="paper" id="problem" hidden>
+    <h1>That didn't work</h1>
+    <p id="why"></p>
+    <button type="button" id="again">Try again</button>
+  </section>
+</main>
+<script src="play.js"></script>
+</body>
+</html>
