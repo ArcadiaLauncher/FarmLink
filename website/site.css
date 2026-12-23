@@ -43,7 +43,6 @@ a:hover { color: #b3202e; }
 .chicken { --x: 48; --y: 6; width: calc(18 * var(--p)); animation: peck 5s steps(1) infinite; }
 .cabin { --x: 98; --y: 27; width: calc(86 * var(--p)); }
 .tree-b { --x: 184; --y: 18; width: calc(56 * var(--p)); }
-.bush { --x: -92; --y: 34; width: calc(36 * var(--p)); display: none; }
 .fence { bottom: calc(8 * var(--p)); height: calc(22 * var(--p)); background: url(/img/fence.png) 0 0 / calc(32 * var(--p)); image-rendering: pixelated; }
 .fence.left { left: 0; right: calc(50% + 242 * var(--p)); background-position: 100% 0; }
 .fence.right { right: 0; left: calc(50% + 242 * var(--p)); }

@@ -1,7 +1,7 @@
 """Build the mod and its app.
 
 --install   also put them into the game, with FarmLink's app on the desktop
---package   also make the file that people download: test-run/FarmLink.zip"""
+--package   also make the file that people download: release/FarmLink.zip"""
 import json
 import shutil
 import subprocess
@@ -14,7 +14,7 @@ from common import GAME, MACHINE, ROOT, avoid_faulty_processors, build, deploy
 def package():
     """A zip with one folder that belongs into the game's Mods folder."""
     mod, app = build("FarmLink"), build("FarmLink.Starter")
-    file = ROOT / "test-run" / "FarmLink.zip"
+    file = ROOT / "release" / "FarmLink.zip"
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as package:
         for source in (mod / "manifest.json", mod / "FarmLink.dll", app / "FarmLink.exe"):
             package.write(source, f"FarmLink/{source.name}")

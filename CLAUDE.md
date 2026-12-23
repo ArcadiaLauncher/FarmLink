@@ -11,7 +11,7 @@ Stardew Valley 1.6.15 (.NET 6, MonoGame DesktopGL, SDL 2.30.9), SMAPI 4.5.2, Har
 - Sunshine's settings: change them in `src/FarmLink.Starter/Sunshine/`, install with `python tools/build.py --install`, then click "Set up again" in the app. Windows asks the user for permission.
 - Pictures and font: `python tools/font.py` and `python tools/art.py`, which needs Pillow. Never edit the files in `website/img` and `website/fonts` by hand.
 - Website: plain files in `website/`. Vercel publishes every push to `main`.
-- Release: `python tools/build.py --package`, then upload `test-run/FarmLink.zip` to a new GitHub release. The website links to that file name.
+- Release: `python tools/build.py --package`, commit `release/FarmLink.zip`, then push a tag such as `v0.3.0`. GitHub makes the release from it. The website links to that file name.
 - Look around by hand: `python tools/game.py prepare`, then `start host`, `start friend`, `friend state`, `friend tap a`, `stop`.
 
 ## Rules

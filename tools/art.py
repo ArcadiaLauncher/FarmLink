@@ -363,34 +363,6 @@ oaaaaaaaaaaaaaao
 .......y..y.....
 ......yy.yy.....
 """, {"w": "#fffaf0", "d": "#dcc3bd", "k": PLUM, "r": "#e0413c", "y": "#ffb02e"}),
-    "letter": ("""
-................
-.oooooooooooooo.
-.owwwwwwwwwwwwo.
-.oowwwwwwwwwwoo.
-.owowwwwwwwwowo.
-.owwowwwwwwowwo.
-.owwwowrrwowwwo.
-.owwwworrowwwwo.
-.owwwowrrwowwwo.
-.owwowwwwwwowwo.
-.owowwwwwwwwowo.
-.oowwwwwwwwwwoo.
-.oooooooooooooo.
-""", {"o": "#c47a48", "w": "#fff3d6", "r": "#e0413c"}),
-    "key": ("""
-................
-...yyyy.........
-..yYYYYy........
-.yYy..yYy.......
-.yY....Yy.......
-.yY....Yyyyyyyy.
-.yY....YYYYYYYYy
-.yYy..yYyyyyyYYy
-..yYYYYy...yYyYy
-...yyyy....yY.yY
-...........yy.yy
-""", {"y": "#c47c10", "Y": "#ffd23f"}),
 }
 
 CROPS = ["""
@@ -645,7 +617,6 @@ def main():
         "tree1": tree(3), "tree2": tree(14),
         "farmer1": farmer(["#5b2b1f", "#8a4a2a"], ["#28508f", "#3f7fc4"], ["#3b3a63", "#565a91"], hat=["#b9772a", "#e8b04a", "#ffd97a"]),
         "farmer2": farmer(["#c2571f", "#ef8a3a"], ["#1b6b38", "#3a9a35"], ["#6b3a28", "#94553a"]),
-        "bush": leaves(34, 22, [(9, 13, 8), (18, 9, 8), (26, 13, 7)], 5),
         "hills-far": hills(["#8fc7c9", "#6aa9b8", "#5b98ad"], 1, 70, [(1, 10, 0.4), (2, 8, 1.7), (5, 3, 0.2)]),
         "hills": hills(["#9ad46a", "#58ab55", "#3f8f52"], 2, 60, [(1, 7, 2.6), (3, 6, 0.9), (4, 3, 2.2)]),
         "woods": woods(),
