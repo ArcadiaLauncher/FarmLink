@@ -28,17 +28,20 @@ internal static class Resources
     }
 
     /// <summary>FarmLink's pixel font. It's sharp when the size is a multiple of 10.</summary>
-    public static Font PixelFont(int size)
+    public static Font PixelFont(int size, FontStyle style = FontStyle.Regular)
     {
         if (Fonts.Families.Length == 0)
         {
-            using MemoryStream file = new();
-            using (Stream font = Open("farmlink.ttf"))
-                font.CopyTo(file);
-            IntPtr memory = Marshal.AllocCoTaskMem((int)file.Length); // Windows reads from it as long as the program runs
-            Marshal.Copy(file.ToArray(), 0, memory, (int)file.Length);
-            Fonts.AddMemoryFont(memory, (int)file.Length);
+            foreach (string name in new[] { "farmlink.ttf", "farmlink-bold.ttf" })
+            {
+                using MemoryStream file = new();
+                using (Stream font = Open(name))
+                    font.CopyTo(file);
+                IntPtr memory = Marshal.AllocCoTaskMem((int)file.Length); // Windows reads from it as long as the program runs
+                Marshal.Copy(file.ToArray(), 0, memory, (int)file.Length);
+                Fonts.AddMemoryFont(memory, (int)file.Length);
+            }
         }
-        return new Font(Fonts.Families[0], size, GraphicsUnit.Pixel);
+        return new Font(Fonts.Families[0], size, style, GraphicsUnit.Pixel);
     }
 }

@@ -20,7 +20,17 @@ internal static class StreamSetup
     private static readonly TimeSpan ServiceLimit = TimeSpan.FromSeconds(60), ScreensLimit = TimeSpan.FromSeconds(60);
     private static readonly UTF8Encoding NoMark = new(false);
 
-    public static readonly string Folder = Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Sunshine", "config");
+    /// <summary>Where Sunshine keeps its settings. The tests use a folder of their own.</summary>
+    public static string Folder { get; private set; } = Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Sunshine", "config");
+
+    public static bool IsTest { get; private set; }
+
+    /// <summary>Use the folder behind --folder= instead of the real one, if there is one.</summary>
+    public static void UseTestFolder(string[] args)
+    {
+        if (args.FirstOrDefault(arg => arg.StartsWith(FolderSwitch)) is { } folder)
+            (Folder, IsTest) = (folder.Substring(FolderSwitch.Length), true);
+    }
 
     public static bool IsInstalled => StateOf(Service) != null && StateOf(ControllerDriver, driver: true) != null;
     public static bool IsRunning => StateOf(Service) == ServiceControllerStatus.Running;
@@ -49,11 +59,11 @@ internal static class StreamSetup
     /// <summary>Write the settings and restart Sunshine twice: once so that it lists the screens, and once to use the friend's. Needs administrator rights.</summary>
     public static int Run(string[] args)
     {
-        string? testFolder = args.FirstOrDefault(arg => arg.StartsWith(FolderSwitch))?.Substring(FolderSwitch.Length); // the tests leave the real Sunshine alone
-        string folder = testFolder ?? Folder;
+        UseTestFolder(args); // the tests leave the real Sunshine alone
+        string folder = Folder;
         try
         {
-            if (testFolder == null && StateOf(Service) == null)
+            if (!IsTest && StateOf(Service) == null)
                 throw new InvalidOperationException("Sunshine isn't installed.");
             KeepOldSettings(folder);
 
@@ -71,12 +81,12 @@ internal static class StreamSetup
             File.WriteAllText(Path.Combine(folder, "sunshine.conf"), settings, NoMark);
 
             DateTime before = DateTime.Now;
-            if (testFolder == null)
+            if (!IsTest)
                 Restart();
-            string screen = FriendScreen(folder, testFolder == null ? before : DateTime.MinValue)
+            string screen = FriendScreen(folder, !IsTest ? before : DateTime.MinValue)
                 ?? throw new InvalidOperationException("No second monitor was found. Connect it, switch it on and try again.");
             File.WriteAllText(Path.Combine(folder, "sunshine.conf"), settings + $"output_name = {screen}\n", NoMark);
-            if (testFolder == null)
+            if (!IsTest)
                 Restart();
             Note(folder, "Done.");
             return 0;

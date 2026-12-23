@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FarmLink: Stardew Valley co-op between PC and Xbox</title>
 <meta name="description" content="A free mod that lets a friend on Xbox join your Stardew Valley farm on PC. Easy steps for the PC and for the Xbox.">
-<meta name="theme-color" content="#2f6da3">
+<meta name="theme-color" content="#3a7fd0">
 <meta property="og:title" content="FarmLink: Stardew Valley co-op between PC and Xbox">
 <meta property="og:description" content="A free mod that lets a friend on Xbox join your farm on PC.">
 <meta property="og:image" content="https://farmlinkstardew.vercel.app/img/share.png">
@@ -20,51 +20,55 @@
 <body>
 <a class="skip" href="#guide">Skip to the instructions</a>
 
-<header class="scene">
+<header class="scene" id="top">
   <div class="sky" aria-hidden="true">
     <div class="stars"></div>
     <img class="cloud c1" src="/img/cloud1.png" width="74" height="30" alt="">
     <img class="cloud c2" src="/img/cloud2.png" width="44" height="22" alt="">
     <img class="cloud c3" src="/img/cloud1.png" width="74" height="30" alt="">
-    <div class="strip far"></div>
-    <div class="strip woods"></div>
-    <div class="strip near"></div>
-    <div class="meadow"></div>
-    <img class="thing tree-a" src="/img/tree1.png" width="56" height="78" alt="">
-    <img class="thing house" src="/img/house.png" width="106" height="86" alt="">
-    <img class="thing mailbox" src="/img/mailbox.png" width="16" height="16" alt="">
-    <img class="thing farmer-a" src="/img/farmer1.png" width="18" height="26" alt="">
-    <img class="thing farmer-b" src="/img/farmer2.png" width="18" height="26" alt="">
-    <img class="thing chicken" src="/img/chicken.png" width="18" height="18" alt="">
-    <img class="thing cabin" src="/img/cabin.png" width="86" height="76" alt="">
-    <img class="thing tree-b" src="/img/tree2.png" width="56" height="78" alt="">
-    <div class="fence left"></div>
-    <div class="fence right"></div>
+    <div class="land">
+      <img class="puff one" src="/img/smoke.png" width="9" height="9" alt=""><img class="puff two" src="/img/smoke.png" width="9" height="9" alt=""><img class="puff three" src="/img/smoke.png" width="9" height="9" alt="">
+      <span class="thing farmer-a"><img src="/img/farmer1.png" width="18" height="26" alt=""></span>
+      <span class="thing farmer-b"><img src="/img/farmer2.png" width="18" height="26" alt=""></span>
+      <span class="thing chicken-a"><img src="/img/chicken.png" width="18" height="18" alt=""></span>
+      <span class="thing chicken-b"><img src="/img/chicken.png" width="18" height="18" alt=""></span>
+    </div>
     <div class="dusk"></div>
-    <img class="thing house lamp" src="/img/house-lit.png" width="106" height="86" alt="">
-    <img class="thing cabin lamp" src="/img/cabin-lit.png" width="86" height="76" alt="">
+    <div class="land lights"></div>
+    <div class="air"></div>
   </div>
 
-  <button class="clock" id="clock" type="button" aria-pressed="false" aria-label="Night">
-    <span class="dial"><img class="sun" src="/img/sun.png" width="17" height="17" alt=""><img class="moon" src="/img/moon.png" width="17" height="17" alt=""></span>
+  <div class="clock">
+    <img class="hand sun" id="hand" src="/img/sun.png" width="4" height="4" alt="">
     <span class="plate day">Day</span>
+    <button class="plate weather" id="night" type="button" aria-pressed="false" aria-label="Night" title="Day or night"></button>
+    <button class="plate season" id="season" type="button" aria-label="Next season" title="Next season"></button>
     <span class="plate hour">9:00 am</span>
-  </button>
+  </div>
 
   <div class="title">
     <h1><img src="/img/logo.png" width="168" height="31" alt="FarmLink"></h1>
-    <p class="lead">Your friend has Stardew Valley on Xbox. You have it on PC. Now you can share a farm.</p>
     <p class="actions">
       <a class="sign big" href="https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip">Download from GitHub</a>
-      <a class="sign" href="#guide">How to set it up</a>
+      <a class="sign big" href="#guide">Set it up</a>
     </p>
-    <p class="small">Free, for Windows. Needs Stardew Valley 1.6 and SMAPI.</p>
   </div>
 </header>
 
 <main>
   <div class="turf" aria-hidden="true"></div>
-  <div class="crops" aria-hidden="true"></div>
+
+  <section class="panel talk" aria-label="Welcome">
+    <div class="words">
+      <p id="speech">Hello! Your friend has Stardew Valley on Xbox, and you have it on PC? With FarmLink you can live on the same farm. It's free, for Windows, and there's no split screen. Which one are you?</p>
+      <ul class="answers">
+        <li><a href="#pc">I have the PC.</a></li>
+        <li><a href="#xbox">I'm the friend with the Xbox.</a></li>
+        <li><a href="#how">How does it work?</a></li>
+      </ul>
+    </div>
+    <figure><span class="face"><img src="/img/portrait.png" width="60" height="60" alt=""></span><figcaption>Clover</figcaption></figure>
+  </section>
 
   <section class="panel" aria-labelledby="how">
     <h2 id="how">How it works</h2>
@@ -74,7 +78,7 @@
       <li><span class="slot"><img src="/img/screens.png" width="18" height="14" alt=""></span><b>Your second monitor</b><span>Shows your friend's game. There is no split screen.</span></li>
       <li><span class="slot"><img src="/img/pad.png" width="18" height="16" alt=""></span><b>Your friend</b><span>Sees only their own game on the Xbox and plays with their controller.</span></li>
     </ol>
-    <p class="note"><b>This is an early version.</b> Two players on one farm are tested on the PC. Playing from a real Xbox is being tested now, so tell us on GitHub how it goes.</p>
+    <p class="note"><b>This is an early version.</b> Two players on one farm are tested on the PC. Playing from a real Xbox is being tested now, so <a href="https://github.com/ArcadiaLauncher/FarmLink/issues">tell us on GitHub</a> how it goes.</p>
   </section>
 
   <section id="guide" class="book" aria-label="Instructions">
@@ -85,7 +89,7 @@
     </div>
 
     <article class="panel" id="pc" role="tabpanel" aria-labelledby="tab-pc">
-      <h2>On the PC</h2>
+      <h2>On the PC <small class="count"></small></h2>
       <p>You do this once. You need a Windows PC with Stardew Valley and <b>two monitors</b>.</p>
       <ol class="steps">
         <li>
@@ -118,13 +122,13 @@
         <li>
           <h3>Click Play</h3>
           <p>Choose <b>Co-op</b>, then host a new farm or one you already have. Your friend needs an empty cabin. A new co-op farm has one, and Robin can build more.</p>
-          <p>From now on you only open FarmLink and click Play. Now it's your friend's turn: <a href="#xbox">On the Xbox</a>.</p>
+          <p>From now on, press the Windows key, type <b>Farm Link</b> and press Enter. FarmLink opens the game by itself. Now it's your friend's turn: <a href="#xbox">On the Xbox</a>.</p>
         </li>
       </ol>
     </article>
 
     <article class="panel" id="xbox" role="tabpanel" aria-labelledby="tab-xbox">
-      <h2>On the Xbox</h2>
+      <h2>On the Xbox <small class="count"></small></h2>
       <p>Your friend does this once. It works on a normal Xbox.</p>
       <ol class="steps">
         <li>
@@ -138,7 +142,7 @@
         </li>
         <li>
           <h3>Type the PIN on the PC</h3>
-          <p>Choose the PC. Moonlight shows a PIN. Tell it to the PC's owner, who clicks <b>Type the PIN</b> in FarmLink and enters it. You only do this once.</p>
+          <p>Choose the PC. Moonlight shows a PIN. Tell it to the PC's owner, who clicks <b>Type the PIN</b> in FarmLink and enters it. For a second Xbox, the button is called <b>Add another</b>. You only do this once.</p>
         </li>
         <li>
           <h3>Change four settings</h3>
@@ -160,7 +164,7 @@
     </article>
 
     <article class="panel" id="far" role="tabpanel" aria-labelledby="tab-far">
-      <h2>In another house</h2>
+      <h2>In another house <small class="count"></small></h2>
       <p>Skip this if you play in the same house. Otherwise the PC's owner opens a few doors in the router, so the Xbox can reach the PC. You don't need a VPN.</p>
       <ol class="steps">
         <li>
@@ -190,24 +194,36 @@
 
   <section class="panel" aria-labelledby="help">
     <h2 id="help">If something goes wrong</h2>
-    <details><summary>The stream page doesn't open</summary><p>If you see "Privacy error" or "Your connection isn't private", you're in the right place: click <b>Advanced</b>, then the link with <b>localhost</b>. Open the page with the button in FarmLink. If you type it yourself, it has to start with <b>https</b>: https://localhost:47990. It only works on the PC that runs the game, not on a phone. After "Set up" it needs about half a minute.</p></details>
+    <details><summary>The stream page doesn't open</summary><p>If you see "Privacy error" or "Your connection isn't private", you're in the right place: click <b>Advanced</b>, then the link with <b>localhost</b>. Open the page with the button <b>Stream page</b> in FarmLink. If you type it yourself, it has to start with <b>https</b>: https://localhost:47990. It only works on the PC that runs the game, not on a phone. After "Set up" it needs about half a minute.</p></details>
+    <details><summary>I don't want the game to open by itself</summary><p>Take the tick away at <b>Open the game with FarmLink</b>, at the bottom of FarmLink. Then it opens when you click Play.</p></details>
     <details><summary>The friend's controller also moves me</summary><p>The game wasn't started with FarmLink. Close it, open FarmLink and click Play.</p></details>
     <details><summary>My friend can't join the farm</summary><p>The farm needs an empty cabin. Nobody can join during the night, a festival or a wedding, so wait a moment.</p></details>
     <details><summary>The Xbox can't find the PC in another house</summary><p>Check that the PC is on and that the six ports go to the right address. Turn off any VPN on the PC. If your router shows a different internet address than "what is my IP", your provider shares one address between homes, and you have to ask them for your own.</p></details>
     <details><summary>It feels slow, or the picture stutters</summary><p>Use a cable instead of Wi-Fi on both sides. If that isn't possible, choose 720p in Moonlight.</p></details>
-    <details><summary>How do I remove it?</summary><p>Delete the FarmLink folder in Mods, and uninstall Sunshine and ViGEmBus in Windows' list of apps. Your farms stay.</p></details>
+    <details><summary>How do I remove it?</summary><p>Delete the FarmLink folder in Mods and its icons on the desktop and in the Start menu. Then uninstall Sunshine and ViGEmBus in Windows' list of apps. Your farms stay.</p></details>
   </section>
 </main>
 
 <footer>
-  <div class="turf" aria-hidden="true"></div>
-  <p class="actions">
-    <a class="sign" href="https://github.com/ArcadiaLauncher/FarmLink">See the code on GitHub</a>
-    <a class="sign" href="https://github.com/ArcadiaLauncher/FarmLink/issues">Report a problem</a>
-    <button class="sign" id="plain" type="button" aria-pressed="false">Plain letters</button>
-  </p>
-  <p>FarmLink is made by fans. It isn't made or approved by ConcernedApe, the maker of Stardew Valley, or by Microsoft. All pictures on this page were drawn for FarmLink.</p>
-  <p>This page has no ads, no cookies and no tracking.</p>
+  <div class="panel">
+    <p class="actions">
+      <a class="sign" href="https://github.com/ArcadiaLauncher/FarmLink">See the code on GitHub</a>
+      <a class="sign" href="https://github.com/ArcadiaLauncher/FarmLink/issues">Report a problem</a>
+      <button class="sign" id="plain" type="button" aria-pressed="false">Plain letters</button>
+    </p>
+    <p>FarmLink is made by fans. It isn't made or approved by ConcernedApe, the maker of Stardew Valley, or by Microsoft. All pictures on this page were drawn for FarmLink.</p>
+    <p>This page has no ads, no cookies and no tracking. The steps you tick are only remembered in your own browser.</p>
+  </div>
 </footer>
+
+<nav class="toolbar" aria-label="Page">
+  <a href="#top"><img src="/img/home.png" width="18" height="15" alt="">Top</a>
+  <a href="#how"><img src="/img/screens.png" width="18" height="14" alt="">How</a>
+  <a href="#pc"><img src="/img/computer.png" width="18" height="16" alt="">PC</a>
+  <a href="#xbox"><img src="/img/pad.png" width="18" height="16" alt="">Xbox</a>
+  <a href="#far"><img src="/img/router.png" width="18" height="17" alt="">Away</a>
+  <a href="#help"><img src="/img/letter.png" width="18" height="13" alt="">Help</a>
+</nav>
+<div class="energy" aria-hidden="true"><b>E</b><span><i></i></span></div>
 </body>
 </html>

@@ -224,6 +224,8 @@ internal sealed class Driver : Mod
             case "show reason": ((WaitingMenu)TitleMenu.subMenu).Reason = Enum.Parse<WaitReason>(text); break;
             case "close menu": Game1.exitActiveMenu(); break;
             case "step aside": Game1.player.setTileLocation(new Vector2(5, 9)); break; // away from the bed and the furniture
+            case "go to": Game1.warpFarmer(text, (int)input["x"]!, (int)input["y"]!, 2); break;
+            case "season": Game1.season = Enum.Parse<Season>(text); Game1.setGraphicsForSeason(); break;
             case "to title": Game1.ExitToTitle(null); break;
             case "quit": GameRunner.instance.Exit(); break;
             case "patch off": Unpatch(text); break;

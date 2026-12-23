@@ -24,7 +24,16 @@ def package():
 avoid_faulty_processors()
 if "--install" in sys.argv:
     folder = deploy("FarmLink", GAME / "Mods")
-    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", folder)
+    app, old = folder / "FarmLink.exe", folder / "FarmLink.old.exe"
+    built = build("FarmLink.Starter") / "FarmLink.exe"
+    try:
+        old.unlink(missing_ok=True)
+        shutil.copy(built, app)
+    except PermissionError:  # the app is open: Windows can't replace it, but it can rename it
+        if not old.exists():
+            app.rename(old)
+        shutil.copy(built, app)
+        print("FarmLink is open. Close it and open it again to get the new version.")
     settings = folder / "config.json"
     if not settings.exists():  # the mod adds all other settings at the first start
         settings.write_text(json.dumps({"SkipProcessors": MACHINE.get("skipProcessors", [])}), "utf-8")

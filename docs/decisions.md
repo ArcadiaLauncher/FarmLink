@@ -70,5 +70,11 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 ## D-012: Own pictures and an own font (2026-12-23)
 **Status:** accepted
 **Context:** The website and the app should feel like the game, but the game's pictures and its logo belong to ConcernedApe.
-**Decision:** `tools/art.py` and `tools/font.py` draw everything. Only the way it looks is borrowed: wooden frames, warm paper, dark purple outlines instead of black, leaves with yellow light and blue-green shadow.
+**Decision:** `tools/art.py` and `tools/font.py` draw everything. Only the way it looks is borrowed: wooden frames, warm paper, the ground seen from above, golden soil, dark brown outlines instead of black, a clock and a toolbar.
 **Consequences:** Nothing has to be licensed, and every picture can be changed in one place. The website says that it isn't official.
+
+## D-013: The game opens together with the app (2026-12-23)
+**Status:** accepted
+**Context:** After the setup, most people open FarmLink only to play, and still had to click Play.
+**Decision:** The app starts the host's copy by itself, once for each time somebody opens the app. It doesn't while the streaming isn't set up or a game is already open. The tick at the bottom turns it off, by leaving `game-stays-closed.txt` next to the program. It also puts itself into the Start menu, because the search in the taskbar only finds programs there.
+**Consequences:** One search and one Enter are enough to play. SMAPI's own settings file isn't used for the tick, because the mod rewrites that file.

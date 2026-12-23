@@ -9,7 +9,7 @@ Stardew Valley 1.6.15 (.NET 6, MonoGame DesktopGL, SDL 2.30.9), SMAPI 4.5.2, Har
 - Build: `python tools/build.py`
 - Test: `python tools/test.py`, or single groups such as `python tools/test.py controllers lag`. Opens two game windows.
 - Sunshine's settings: change them in `src/FarmLink.Starter/Sunshine/`, install with `python tools/build.py --install`, then click "Set up again" in the app. Windows asks the user for permission.
-- Pictures and font: `python tools/font.py` and `python tools/art.py`, which needs Pillow. Never edit the files in `website/img` and `website/fonts` by hand.
+- Pictures and font: `python tools/font.py` and `python tools/art.py`, which needs Pillow. `tools/scene.py` paints the farm in its four seasons. Never edit the files in `website/img`, `website/fonts` and `src/FarmLink.Starter/Pictures` by hand.
 - Website: plain files in `website/`. Vercel publishes every push to `main`.
 - Release: `python tools/build.py --package`, commit `release/FarmLink.zip`, then push a tag such as `v0.3.0`. GitHub makes the release from it. The website links to that file name.
 - Look around by hand: `python tools/game.py prepare`, then `start host`, `start friend`, `friend state`, `friend tap a`, `stop`.

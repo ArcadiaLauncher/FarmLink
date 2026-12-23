@@ -21,19 +21,24 @@ namespace FarmLink.Starter;
 internal sealed class App : Form
 {
     private const string Guide = "https://farmlinkstardew.vercel.app", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin";
-    private const string OneWindow = @"Local\FarmLink.App", Later = "Comes after the step above.", Title = "FarmLink", ShortcutName = "FarmLink.lnk";
-    private const int PagePort = 47990, WideColumn = 344, RowTop = 88, RowHeight = 31, Rows = 5;
+    private const string Later = "Comes after the step above.", OpenAgain = "FarmLink.OpenAgain";
+    private const int PagePort = 47990, PageWidth = 368, PageHeight = 338, Ground = 124, RowTop = 126, RowHeight = 27, Rows = 5;
+    private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["home", "screens", "router", "key", "pad"];
+    private static readonly int ShownAgain = RegisterWindowMessage(OpenAgain);
     private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60);
 
+    private static readonly string Title = StreamSetup.IsTest ? "FarmLink (test)" : "FarmLink"; // a test leaves the window of the real one alone
+
     private readonly int unit;
-    private readonly Dictionary<string, Bitmap> pictures = new[] { "logo", "hills", "hills-far", "cloud1", "cloud2" }.ToDictionary(name => name, name => Resources.Picture(name + ".png"));
-    private readonly Font text;
+    private readonly Dictionary<string, Bitmap> pictures = new[] { "logo", "slot", "frame", "note", "tick", "farm-lit" }.Concat(RowPictures).Concat(new[] { "farm-", "soil-", "edge-" }.Select(kind => kind + Season)).ToDictionary(name => name, name => Resources.Picture(name + ".png"));
+    private readonly Font text, bold;
+    private readonly WoodCheck starts;
     private readonly WoodButton[] rowButtons = new WoodButton[Rows];
-    private readonly WoodButton play, page, help, shortcut;
+    private readonly WoodButton play, page, site, help, shortcut;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private Row[] rows = [];
     private string busy = "", address = "";
-    private bool isLooking;
+    private bool isLooking, wasJustOpened = true;
 
     /// <summary>One thing that has to be ready.</summary>
     private sealed class Row(string name, string detail, bool isReady, string button = "", Action? click = null)
@@ -48,14 +53,20 @@ internal sealed class App : Form
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterWindowMessage(string name);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, int message, IntPtr a, IntPtr b);
+
+    private static string Season => Seasons[DateTime.Now.Month % 12 / 3];
+
     public static void Run()
     {
-        using Mutex only = new(true, OneWindow, out bool isFirst);
+        using Mutex only = new(true, @"Local\" + Title, out bool isFirst);
         if (!isFirst)
         {
             IntPtr open = FindWindow(null, Title);
             ShowWindow(open, 9); // SW_RESTORE
             SetForegroundWindow(open);
+            PostMessage(open, ShownAgain, IntPtr.Zero, IntPtr.Zero);
             return;
         }
         SetProcessDPIAware();
@@ -67,9 +78,10 @@ internal sealed class App : Form
     {
         using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero))
             this.unit = Math.Max(2, (int)Math.Round(2 * screen.DpiX / 96));
-        while (this.unit > 1 && 306 * this.unit > Screen.PrimaryScreen.WorkingArea.Height - 40)
+        while (this.unit > 1 && PageHeight * this.unit > Screen.PrimaryScreen.WorkingArea.Height - 40)
             this.unit--;
         this.text = Resources.PixelFont(10 * this.unit);
+        this.bold = Resources.PixelFont(10 * this.unit, FontStyle.Bold);
 
         this.Text = Title;
         using (Stream icon = Resources.Open("FarmLink.ico"))
@@ -79,25 +91,58 @@ internal sealed class App : Form
         this.StartPosition = FormStartPosition.CenterScreen;
         this.AutoScaleMode = AutoScaleMode.None;
         this.DoubleBuffered = true;
-        this.ClientSize = new Size(this.unit * 368, this.unit * 306);
+        this.ClientSize = new Size(this.unit * PageWidth, this.unit * PageHeight);
 
-        this.play = this.AddButton("Play", 134, 268, 100, 26, this.Play);
+        this.play = this.AddButton("Play", 124, 285, 120, 27, this.Play);
+        this.play.Font = Resources.PixelFont(20 * this.unit, FontStyle.Bold);
         for (int i = 0; i < Rows; i++)
         {
             int number = i;
-            this.rowButtons[i] = this.AddButton("", 268, RowTop + 6 + i * RowHeight, 76, 19, () => this.rows[number].Click?.Invoke());
+            this.rowButtons[i] = this.AddButton("", 272, RowTop + 4 + i * RowHeight, 78, 19, () => this.rows[number].Click?.Invoke());
             this.rowButtons[i].Visible = false;
         }
-        this.page = this.AddButton("Stream page", 12, 272, 76, 19, () => this.OpenPage(SettingsPage));
-        this.shortcut = this.AddButton("Add to desktop", 242, 272, 76, 19, AddShortcut);
-        this.help = this.AddButton("Help", 322, 272, 34, 19, () => Open(Guide));
+        this.page = this.AddButton("Stream page", 8, 289, 80, 19, () => this.OpenPage(SettingsPage));
+        this.shortcut = this.AddButton("Add to desktop", 8, 313, 80, 19, () => Shortcuts.Add(Shortcuts.Desktop));
+        this.site = this.AddButton("Website", 280, 289, 80, 19, () => Open(Guide));
+        this.help = this.AddButton("Help", 280, 313, 80, 19, () => Open(Guide + "/#help"));
+        this.starts = new(this.unit) { Text = "Open the game with FarmLink", Font = this.text, Checked = !File.Exists(StaysClosed), Bounds = new(96 * this.unit, 316 * this.unit, 176 * this.unit, 17 * this.unit) };
+        this.starts.CheckedChanged += (_, _) =>
+        {
+            if (this.starts.Checked)
+                File.Delete(StaysClosed);
+            else
+                File.WriteAllText(StaysClosed, "While this file is here, FarmLink doesn't open the game by itself.");
+        };
+        this.Controls.Add(this.starts);
         this.ActiveControl = this.play;
 
         this.timer.Tick += (_, _) => this.Look();
         this.Activated += (_, _) => this.Look();
         this.Shown += (_, _) => this.Look();
         this.timer.Start();
+        if (!StreamSetup.IsTest)
+        {
+            try
+            {
+                if (!Shortcuts.IsRight(Shortcuts.StartMenu))
+                    Shortcuts.Add(Shortcuts.StartMenu); // so that the search in the taskbar finds FarmLink
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or System.Reflection.TargetInvocationException) { } // everything else works without it
+        }
     }
+
+    /// <summary>A second click on FarmLink's icon only shows this window again, and counts as opening it.</summary>
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == ShownAgain)
+        {
+            this.wasJustOpened = true;
+            this.Look();
+        }
+        base.WndProc(ref m);
+    }
+
+    private static string StaysClosed => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "game-stays-closed.txt");
 
     private WoodButton AddButton(string label, int x, int y, int width, int height, Action click)
     {
@@ -136,9 +181,16 @@ internal sealed class App : Form
             }
             this.play.Enabled = found[0].IsReady && this.busy == "";
             this.page.Enabled = StreamSetup.IsInstalled;
-            this.shortcut.Visible = !File.Exists(ShortcutPath);
+            this.shortcut.Visible = !File.Exists(Shortcuts.Desktop);
             this.AccessibleDescription = string.Join(" ", found.Select(row => $"{row.Name}: {(row.IsReady ? "ready" : "not ready")}. {row.Detail}"));
             this.Invalidate();
+            if (this.wasJustOpened && this.busy == "")
+            {
+                this.wasJustOpened = false;
+                bool isReady = found[0].IsReady && found[2].IsReady; // while the streaming isn't set up, the game would only be in the way
+                if (this.starts.Checked && isReady && !await Task.Run(() => Program.IsHostPlaying))
+                    this.Play();
+            }
         }
         finally { this.isLooking = false; }
     }
@@ -237,20 +289,6 @@ internal sealed class App : Form
         return false;
     }
 
-    private static string ShortcutPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), ShortcutName);
-
-    public static void AddShortcut()
-    {
-        Type type = Type.GetTypeFromProgID("WScript.Shell");
-        object shell = Activator.CreateInstance(type);
-        object link = type.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, [ShortcutPath]);
-        void Set(string name, string value) => link.GetType().InvokeMember(name, System.Reflection.BindingFlags.SetProperty, null, link, [value]);
-        Set("TargetPath", Application.ExecutablePath);
-        Set("WorkingDirectory", AppDomain.CurrentDomain.BaseDirectory);
-        Set("Description", "Play Stardew Valley with a friend on Xbox");
-        link.GetType().InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, link, null);
-    }
-
     private static void Open(string address) => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose();
 
     private void Say(string message) => MessageBox.Show(this, message, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -278,51 +316,75 @@ internal sealed class App : Form
         page.InterpolationMode = InterpolationMode.NearestNeighbor;
         page.PixelOffsetMode = PixelOffsetMode.Half;
         page.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
-        int width = this.ClientSize.Width / this.unit;
 
-        string[] sky = ["#2f6da3", "#4b93c4", "#74b8dc", "#a5d8ea", "#d5eeee"];
-        for (int i = 0; i < sky.Length; i++)
-            this.Fill(page, sky[i], 0, i * 15, width, 16);
-        this.Draw(page, "cloud1", 18, 8);
-        this.Draw(page, "cloud2", 304, 20);
-        for (int x = 0; x < width; x += 256)
+        for (int x = 0; x < PageWidth; x += 64)
         {
-            this.Draw(page, "hills-far", x, 22);
-            this.Draw(page, "hills", x - 90, 50);
+            for (int y = Ground; y < PageHeight; y += 64)
+                this.Draw(page, "soil-" + Season, x, y);
+            this.Draw(page, "edge-" + Season, x, Ground + 7);
         }
-        this.Fill(page, "#3f8f52", 0, 100, width, 206);
-        this.Draw(page, "logo", (width - this.pictures["logo"].Width) / 2, 22);
+        this.Draw(page, "farm-" + Season, 0, 0);
+        if (DateTime.Now.Hour is >= 19 or < 6)
+        {
+            using SolidBrush dusk = new(Color.FromArgb(150, 10, 16, 66));
+            page.FillRectangle(dusk, this.ClientRectangle);
+            this.Draw(page, "farm-lit", 0, 0);
+        }
+        this.Draw(page, "logo", (PageWidth - this.pictures["logo"].Width) / 2, 5);
 
-        WoodButton.Frame(page, this.unit, 6, RowTop - 9, width - 12, Rows * RowHeight + 13);
+        this.Stretch(page, "frame", 7, 6, RowTop - 9, PageWidth - 12, Rows * RowHeight + 17);
+        int next = Array.FindIndex(this.rows, row => !row.IsReady);
         for (int i = 0; i < this.rows.Length; i++)
         {
             Row row = this.rows[i];
             int y = RowTop + i * RowHeight;
             if (i > 0)
             {
-                this.Fill(page, "#d68f54", 14, y - 1, WideColumn - 4, 1);
-                this.Fill(page, "#ffe0a0", 14, y, WideColumn - 4, 1);
+                this.Fill(page, "#d68f54", 14, y - 1, PageWidth - 28, 1);
+                this.Fill(page, "#ffe0a0", 14, y, PageWidth - 28, 1);
             }
-            this.Mark(page, row.IsReady, 18, y + 9);
-            this.Write(page, row.Name, "#3b1a2c", 38, y + 6);
-            this.Write(page, row.Detail, row.IsReady || row.Detail == Later ? "#6b3a28" : "#9c1f2e", 38, y + 18);
+            Bitmap picture = this.pictures[RowPictures[i]];
+            this.Stretch(page, "slot", 1, 17, y + 2, 22, 22);
+            this.Draw(page, RowPictures[i], 28 - picture.Width / 2, y + 13 - picture.Height / 2);
+            if (row.IsReady)
+                this.Draw(page, "tick", 32, y + 15);
+            else if (i == next)
+                this.Bang(page, 34, y);
+            this.Write(page, row.Name, this.bold, "#3b1a2c", 50, y + 4);
+            this.Write(page, row.Detail, this.text, row.IsReady || row.Detail == Later ? "#6b3a28" : "#9c1f2e", 50, y + 15);
         }
 
         bool friendPlays = EventWaitHandle.TryOpenExisting(Cover.FriendPlays, out EventWaitHandle plays);
         plays?.Dispose();
         string status = this.busy != "" ? this.busy : friendPlays ? "Your friend is here!" : this.address != "" ? "This PC's address at home: " + this.address : "";
+        if (status == "")
+            return;
+        this.Stretch(page, "note", 4, 74, 267, PageWidth - 148, 16);
         using StringFormat centered = new(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center };
-        using SolidBrush light = new(Color.White);
-        page.DrawString(status, this.text, light, this.ClientSize.Width / 2f, 253 * this.unit, centered);
+        using SolidBrush ink = new(ColorTranslator.FromHtml("#3b1a2c"));
+        page.DrawString(status, this.text, ink, this.ClientSize.Width / 2f, 270 * this.unit, centered);
     }
 
-    /// <summary>A leaf-green tick or an empty box.</summary>
-    private void Mark(Graphics page, bool isReady, int x, int y)
+    /// <summary>The golden sign with an exclamation mark: this comes next.</summary>
+    private void Bang(Graphics page, int x, int y)
     {
-        this.Fill(page, "#853605", x, y, 13, 13);
-        this.Fill(page, isReady ? "#c9ee5f" : "#ffe9b0", x + 1, y + 1, 11, 11);
-        for (int i = 0; isReady && i < 7; i++)
-            this.Fill(page, "#1b6b38", x + 3 + i, y + (i < 2 ? 6 + i : 9 - i + 1), 1, 2);
+        this.Fill(page, "#5b2b2a", x, y + 1, 9, 12);
+        this.Fill(page, "#dc7b05", x + 1, y + 2, 7, 10);
+        this.Fill(page, "#ffd257", x + 2, y + 3, 5, 8);
+        this.Fill(page, "#a3121f", x + 4, y + 4, 1, 4);
+        this.Fill(page, "#a3121f", x + 4, y + 9, 1, 1);
+    }
+
+    /// <summary>Draw a frame of any size: its corners stay as they are, the rest gets longer.</summary>
+    private void Stretch(Graphics page, string name, int edge, int x, int y, int width, int height)
+    {
+        Bitmap frame = this.pictures[name];
+        int[] from = [0, edge, frame.Width - edge, frame.Width], across = [x, x + edge, x + width - edge, x + width], down = [y, y + edge, y + height - edge, y + height];
+        for (int row = 0; row < 3; row++)
+            for (int column = 0; column < 3; column++)
+                page.DrawImage(frame,
+                    Rectangle.FromLTRB(across[column] * this.unit, down[row] * this.unit, across[column + 1] * this.unit, down[row + 1] * this.unit),
+                    Rectangle.FromLTRB(from[column], from[row], from[column + 1], from[row + 1]), GraphicsUnit.Pixel);
     }
 
     private void Fill(Graphics page, string color, int x, int y, int width, int height)
@@ -334,10 +396,10 @@ internal sealed class App : Form
     private void Draw(Graphics page, string name, int x, int y) =>
         page.DrawImage(this.pictures[name], new Rectangle(x * this.unit, y * this.unit, this.pictures[name].Width * this.unit, this.pictures[name].Height * this.unit));
 
-    private void Write(Graphics page, string words, string color, int x, int y)
+    private void Write(Graphics page, string words, Font font, string color, int x, int y)
     {
         using SolidBrush brush = new(ColorTranslator.FromHtml(color));
-        page.DrawString(words, this.text, brush, x * this.unit, y * this.unit, StringFormat.GenericTypographic);
+        page.DrawString(words, font, brush, x * this.unit, y * this.unit, StringFormat.GenericTypographic);
     }
 }
 
@@ -367,7 +429,7 @@ internal sealed class WoodButton : Button
         Frame(page, this.unit, 0, 0, this.Width / this.unit, this.Height / this.unit, !this.Enabled ? "#d9a877" : this.isPressed ? "#e89a4a" : this.isHovered || this.Focused ? "#ffe9b0" : "#ffc576");
         using StringFormat centered = new(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center };
         using SolidBrush ink = new(ColorTranslator.FromHtml(this.Enabled ? "#3b1a2c" : "#7d5a44"));
-        page.DrawString(this.Text, this.Font, ink, this.Width / 2f, (this.Height / this.unit - 9) / 2 * this.unit + (this.isPressed ? this.unit : 0), centered);
+        page.DrawString(this.Text, this.Font, ink, this.Width / 2f, (this.Height - (int)this.Font.Size) / 2 / this.unit * this.unit + (this.isPressed ? this.unit : 0), centered);
     }
 
     /// <summary>The wooden frame around everything: dark, orange, bright and dark lines, and paper inside.</summary>
@@ -379,5 +441,39 @@ internal sealed class WoodButton : Button
             using SolidBrush brush = new(ColorTranslator.FromHtml(lines[i]));
             page.FillRectangle(brush, (x + i) * unit, (y + i) * unit, (width - 2 * i) * unit, (height - 2 * i) * unit);
         }
+    }
+}
+
+/// <summary>A tick box on a small wooden sign. It's a normal Windows tick box for the keyboard and for screen readers.</summary>
+internal sealed class WoodCheck : CheckBox
+{
+    private readonly int unit;
+
+    public WoodCheck(int unit)
+    {
+        this.unit = unit;
+        this.SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
+        this.Cursor = Cursors.Hand;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics page = e.Graphics;
+        page.PixelOffsetMode = PixelOffsetMode.Half;
+        page.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
+        void Fill(string color, int x, int y, int width, int height)
+        {
+            using SolidBrush brush = new(ColorTranslator.FromHtml(color));
+            page.FillRectangle(brush, x * this.unit, y * this.unit, width * this.unit, height * this.unit);
+        }
+        int width = this.Width / this.unit, height = this.Height / this.unit;
+        Fill("#8a5a3c", 0, 0, width, height);
+        Fill(this.Focused ? "#ffd257" : "#ffeecb", 1, 1, width - 2, height - 2);
+        Fill("#853605", 4, 3, 11, 11);
+        Fill(this.Checked ? "#c9ee5f" : "#ffffff", 5, 4, 9, 9);
+        for (int i = 0; this.Checked && i < 7; i++)
+            Fill("#1b6b38", 6 + i, 3 + (i < 2 ? 5 + i : 8 - i), 1, 3);
+        using SolidBrush ink = new(ColorTranslator.FromHtml("#3b1a2c"));
+        page.DrawString(this.Text, this.Font, ink, 20 * this.unit, 4 * this.unit, StringFormat.GenericTypographic);
     }
 }

@@ -18,11 +18,12 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pad
 import screen
 import sound
-from common import GAME, MACHINE, avoid_faulty_processors, build
+from common import GAME, avoid_faulty_processors, build
 from game import LOGS, RUN, Copy, host_settings, is_running, only_one_script, prepare, stop_all, wait_until_closed
 
 STREAM, SERIES_X = "045E:028E", "045E:0B12"  # the streaming program's controller, and one of the host's own
@@ -575,12 +576,12 @@ def test_cover():
         private.kill()
 
 
-def app_window(process):
+def app_window(process, title="FarmLink (test)"):
     """The window of FarmLink's app, with the text that it gives to screen readers."""
     user = ctypes.WinDLL("user32")
     user.FindWindowW.restype = ctypes.c_void_p
     for _ in range(100):
-        if window := user.FindWindowW(None, "FarmLink"):
+        if window := user.FindWindowW(None, title):
             return window
         if process.poll() is not None:
             break
@@ -621,13 +622,35 @@ def test_app():
     write_log(screens[1:2])
     check("with one monitor, the setup says what is missing", setup() == 1 and "second monitor" in note(), note())
 
-    user = ctypes.WinDLL("user32")
-    first = subprocess.Popen([str(app)])
+    write_log(screens)
+    setup()  # now everything is ready
+    user, switch = ctypes.WinDLL("user32"), home / "game-stays-closed.txt"
+    started = RUN / "app" / "smapi-internal" / "StardewModdingAPI.crash.marker"  # starting the game deletes this file, so it shows whether that happened
+    started.parent.mkdir()
+    started.touch()
+    switch.touch()
+    command = [str(app), "app", f"--folder={config}"]
+    first = subprocess.Popen(command)
     window = app_window(first)
     check("the app opens", first.poll() is None)
-    check("a second click shows the same window", subprocess.run([str(app)], timeout=15).returncode == 0 and first.poll() is None)
+    check("a second click shows the same window", subprocess.run(command, timeout=15).returncode == 0 and first.poll() is None)
+    time.sleep(5)
+    check("without the tick, the game stays closed", started.exists())
+    switch.unlink()
     user.PostMessageW(ctypes.c_void_p(window), 0x10, None, None)  # WM_CLOSE
     check("and it closes", first.wait(10) == 0)
+
+    first = subprocess.Popen(command)
+    window = app_window(first)
+    for _ in range(100):
+        if not started.exists():
+            break
+        time.sleep(0.1)
+    check("with the tick, the game starts together with the app", not started.exists())
+    for child in subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={first.pid}').ProcessId"], capture_output=True, text=True).stdout.split():
+        message_box(SimpleNamespace(pid=int(child)))  # the game here is an empty file, so the starter complains
+    user.PostMessageW(ctypes.c_void_p(window), 0x10, None, None)
+    check("and the app closes again", first.wait(10) == 0)
 
 
 def test_starter():
@@ -726,14 +749,17 @@ def test_fullscreen():
         friend_settings.unlink()
 
 
+def own_files():
+    """A fingerprint of every file in the real game's folder, except SMAPI's logs."""
+    real = Path(os.environ["APPDATA"]) / "StardewValley"
+    return {str(path.relative_to(real)): hashlib.sha256(path.read_bytes()).hexdigest() for path in real.rglob("*") if path.is_file() and not path.name.startswith("SMAPI")}
+
+
 def test_untouched():
-    """The real farms and settings are the same as in the backup."""
-    real, backup = Path(os.environ["APPDATA"]) / "StardewValley", max(Path(MACHINE["backup"]).iterdir())
-    scan = lambda root: {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in root.rglob("*") if path.is_file()}
-    now, then = scan(real), scan(backup)
-    different = [name for name in then if now.get(name) != then[name]]
-    new = [name for name in now if name not in then and not name.startswith("ErrorLogs\\SMAPI")]
-    check("your own farms and settings weren't touched", not different and not new, f"{len(then)} files compared" if not different + new else different + new)
+    """The real farms and settings are the same as before the tests."""
+    now = own_files()
+    different = sorted(name for name in now.keys() | own_before.keys() if now.get(name) != own_before.get(name))
+    check("your own farms and settings weren't touched", not different, different or f"{len(now)} files compared")
 
 
 GROUPS = {name[5:]: function for name, function in list(globals().items()) if name.startswith("test_")}
@@ -741,6 +767,7 @@ GROUPS = {name[5:]: function for name, function in list(globals().items()) if na
 if __name__ == "__main__":
     avoid_faulty_processors()
     guard = only_one_script()
+    own_before = own_files()
     chosen = [arg for arg in sys.argv[1:] if not arg.startswith("--")]
     if not chosen or "join" in chosen:  # joining for the first time needs an empty folder
         stop_all()

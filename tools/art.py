@@ -7,8 +7,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+import scene
+
 ROOT = Path(__file__).parents[1]
 IMG = ROOT / "website" / "img"
+APP = ROOT / "src/FarmLink.Starter/Pictures"
 PLUM, BARK, WOOD, AMBER, GLOW = "#3b1a2c", "#853605", "#b14e05", "#dc7b05", "#fa9305"
 PAPER, CREAM, SKIN = "#fdbc6e", "#ffe9b0", "#f4b183"
 LEAF = ["#0f3d34", "#1b6b38", "#3a9a35", "#7ec83a", "#c9ee5f"]
@@ -17,6 +20,12 @@ GRAY = ["#2f2b3d", "#5b5a70", "#8f93a6", "#c6cdd6", "#f3f6f5"]
 
 def rgb(color, alpha=255):
     return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)) + (alpha,)
+
+
+def save(picture, path):
+    """With at most 256 colours a picture needs a quarter of the space, and looks the same."""
+    few = picture.quantize(256, method=Image.Quantize.FASTOCTREE) if picture.getcolors(256) is None else picture
+    few.save(path, optimize=True)
 
 
 def new(width, height):
@@ -45,28 +54,6 @@ def outline(image, color=PLUM):
                 big.putpixel((x, y), rgb(color))
     big.alpha_composite(image, (1, 1))
     return big
-
-
-def leaves(width, height, blobs, seed, shades=LEAF, edge=None):
-    """A crown of leaves: round clumps, lit from the top left."""
-    dice = random.Random(seed)
-    image, draw = new(width, height)
-    for x, y, r in blobs:
-        draw.ellipse((x - r, y - r, x + r, y + r), fill=rgb(shades[1]))
-    for x, y, r in blobs:
-        for shade, size, shift in ((2, 0.82, 0.14), (3, 0.5, 0.32)):
-            for _ in range(int(r * r * 1.1)):
-                a, b = dice.gauss(0, 0.45), dice.gauss(0, 0.45)
-                if a * a + b * b < 1:
-                    px, py = int(x - r * shift + a * r * size), int(y - r * shift + b * r * size)
-                    for dx, dy in ((0, 0), (1, 0), (0, 1)):
-                        if 0 <= px + dx < width and 0 <= py + dy < height and image.getpixel((px + dx, py + dy))[3]:
-                            image.putpixel((px + dx, py + dy), rgb(shades[shade]))
-        for _ in range(int(r * 1.3)):
-            px, py = int(x - r * 0.4 + dice.gauss(0, r * 0.25)), int(y - r * 0.5 + dice.gauss(0, r * 0.2))
-            if 0 <= px < width and 0 <= py < height and image.getpixel((px, py))[3]:
-                image.putpixel((px, py), rgb(shades[4]))
-    return outline(image, edge or shades[0])
 
 
 # ---------------------------------------------------------------- the mark: a turnip that is also a controller
@@ -145,97 +132,6 @@ def draw_logo():
         logo.paste(shadow, (0, depth), board)
     logo.alpha_composite(board)
     return logo.crop(logo.getbbox())
-
-
-# ---------------------------------------------------------------- buildings
-
-def house(width, height, wall, roof, seed, chimney=True, wide_window=True):
-    """A farmhouse from the front: shingles, planks, a door, lit windows."""
-    dice = random.Random(seed)
-    image, draw = new(width, height)
-    eaves, floor = int(height * 0.52), height - 8
-    if chimney:
-        draw.rectangle((width - 24, 2, width - 14, 26), fill=rgb("#8a4a3c"))
-        for y in range(4, 26, 4):
-            draw.line((width - 24, y, width - 14, y), fill=rgb("#5d2b2c"))
-            for x in range(width - 22 + (y // 4 % 2) * 3, width - 14, 6):
-                draw.line((x, y, x, y + 3), fill=rgb("#5d2b2c"))
-        draw.rectangle((width - 25, 0, width - 13, 3), fill=rgb("#b5b0b8"))
-        draw.line((width - 25, 3, width - 13, 3), fill=rgb("#77718a"))
-    draw.rectangle((7, eaves - 2, width - 8, floor), fill=rgb(wall[1]))
-    for y in range(eaves + 2, floor, 5):  # planks
-        draw.line((7, y, width - 8, y), fill=rgb(wall[0]))
-        draw.line((7, y + 1, width - 8, y + 1), fill=rgb(wall[2]))
-        for _ in range(2):
-            x = dice.randrange(10, width - 12)
-            draw.line((x, y + 1, x, y + 4), fill=rgb(wall[0]))
-    for x in (7, width - 11):  # corner posts
-        draw.rectangle((x, eaves - 2, x + 3, floor), fill=rgb(wall[3]))
-        draw.line((x, eaves - 2, x, floor), fill=rgb(wall[2]))
-    top, rows = 9, (eaves - 6) // 5
-    for row in range(rows + 1):  # shingles, each row a bit wider
-        y = top + row * 5
-        inset = int(16 * (1 - row / rows))
-        draw.rectangle((inset, y, width - 1 - inset, y + 5), fill=rgb(roof[1]))
-        draw.line((inset, y, width - 1 - inset, y), fill=rgb(roof[2]))
-        draw.line((inset, y + 4, width - 1 - inset, y + 4), fill=rgb(roof[0]))
-        for x in range(inset + (row % 2) * 4, width - inset, 8):
-            draw.line((x, y, x, y + 4), fill=rgb(roof[0]))
-            if dice.random() < 0.3:
-                draw.rectangle((x + 2, y + 1, x + 5, y + 2), fill=rgb(roof[3]))
-    draw.line((14, top - 1, width - 15, top - 1), fill=rgb(roof[3]))
-    under = top + (rows + 1) * 5
-    draw.rectangle((0, under, width - 1, under + 2), fill=rgb(wall[3]))
-    draw.line((0, under, width - 1, under), fill=rgb(wall[2]))
-    draw.rectangle((7, under + 3, width - 8, under + 4), fill=rgb(wall[0]))
-    door = width // 2 - 8
-    draw.rectangle((door - 2, floor - 27, door + 17, floor), fill=rgb(wall[3]))
-    draw.rectangle((door, floor - 25, door + 15, floor), fill=rgb("#6b2d1d"))
-    for x in (door + 1, door + 6, door + 11):
-        draw.rectangle((x, floor - 24, x + 3, floor), fill=rgb("#94421f"))
-        draw.line((x, floor - 24, x, floor), fill=rgb("#b9602c"))
-    draw.rectangle((door + 12, floor - 13, door + 13, floor - 12), fill=rgb("#ffd257"))
-    size = 15 if wide_window else 11
-    for x in ((door - 2 + 11) // 2 - size // 2, (door + 17 + width - 11) // 2 - size // 2):
-        y = floor - 25
-        draw.rectangle((x - 1, y - 1, x + size, y + 14), fill=rgb(wall[3]))
-        draw.rectangle((x + 1, y + 1, x + size - 2, y + 11), fill=rgb("#ffd257"))
-        draw.rectangle((x + 1, y + 1, x + size - 2, y + 4), fill=rgb("#fff3b8"))
-        draw.line((x + size // 2, y + 1, x + size // 2, y + 11), fill=rgb(wall[3]))
-        draw.line((x + 1, y + 6, x + size - 2, y + 6), fill=rgb(wall[3]))
-        draw.rectangle((x - 2, y + 13, x + size + 1, y + 16), fill=rgb("#94421f"))  # flower box
-        for i in range(x - 1, x + size + 1, 2):
-            image.putpixel((i, y + 12), rgb(LEAF[3]))
-            image.putpixel((i, y + 11), rgb(dice.choice(["#ff6f91", "#ffd23f", "#fff3e0", LEAF[2]])))
-    draw.rectangle((door - 5, floor + 1, door + 20, floor + 3), fill=rgb("#c6a27a"))
-    draw.line((door - 5, floor + 1, door + 20, floor + 1), fill=rgb("#ecd0a0"))
-    draw.rectangle((door - 7, floor + 4, door + 22, floor + 7), fill=rgb("#9c7a5c"))
-    draw.line((door - 7, floor + 4, door + 22, floor + 4), fill=rgb("#c6a27a"))
-    return outline(image)
-
-
-def lit_windows(building):
-    """Only the bright window panes, which shine through the dark at night."""
-    lights = Image.new("RGBA", building.size, (0, 0, 0, 0))
-    for y in range(building.height // 2, building.height - 14):
-        for x in range(building.width):
-            if building.getpixel((x, y)) in (rgb("#ffd257"), rgb("#fff3b8")):
-                lights.putpixel((x, y), building.getpixel((x, y)))
-    return lights
-
-
-def tree(seed):
-    image, draw = new(56, 78)
-    draw.rectangle((24, 44, 32, 74), fill=rgb("#7a4526"))
-    draw.rectangle((24, 44, 26, 74), fill=rgb("#a8683a"))
-    draw.rectangle((31, 44, 32, 74), fill=rgb("#4d2622"))
-    draw.polygon([(24, 68), (19, 75), (37, 75), (32, 68)], fill=rgb("#7a4526"))
-    for y in range(50, 72, 6):
-        draw.line((27, y, 27 + seed % 3, y + 3), fill=rgb("#4d2622"))
-    trunk = outline(image)
-    crown = leaves(54, 54, [(27, 16, 14), (14, 27, 12), (40, 27, 12), (27, 32, 15), (18, 40, 9), (37, 40, 9)], seed)
-    trunk.alpha_composite(crown, (0, 0))
-    return trunk
 
 
 # ---------------------------------------------------------------- people, 16 x 32 like in most farm games
@@ -345,6 +241,60 @@ oaaaaaaaaaaaaaao
 .oooooooooooooo.
 ..oo........oo..
 """, {"b": "#6cc5f0", "k": GRAY[1], "o": BARK, "A": GLOW, "a": AMBER, "y": "#c9ee5f", "r": "#ffe9b0"}),
+    "key": ("""
+...yyyy.........
+..yYYYYy........
+.yYw..YYy.......
+.yY....Yo.......
+.yY....YYyyyyyy.
+.yY....YYYYYYYYo
+.yYY..YYooYoYYoo
+..oYYYYo..o.Yo..
+...oooo.....oo..
+""", {"y": "#fff0a0", "Y": "#ffc928", "o": "#c97a0c", "w": "#fffbe0"}),
+    "chest": ("""
+..yYYYYYYYYYYy..
+.yYYYYYYYYYYYYy.
+.ybbbbbbbbbbbby.
+yYbccccccccccbYy
+yYbddddddddddbYy
+yYbbbbbkkbbbbbYy
+ykkkkkkwwkkkkkky
+yYbccccwwccccbYy
+yYbcccckkccccbYy
+yYbddddddddddbYy
+yYbccccccccccbYy
+yYbddddddddddbYy
+.yYYYYYYYYYYYYy.
+""", {"y": "#8a4a1a", "Y": "#dc7b05", "b": "#853605", "c": "#f9a448", "d": "#c16b1b", "k": PLUM, "w": "#ffd257"}),
+    "home": ("""
+.......rr.......
+......rRRr......
+.....rRRRRr.....
+....rRRRRRRr....
+...rRRRRRRRRr...
+..rRRRRRRRRRRr..
+.rRRRRRRRRRRRRr.
+...pPpPpPpPpP...
+...pPwwPddDpP...
+...pPwwPdDDpP...
+...pPpPPdDDpP...
+...pPpPPdDDpP...
+...pPpPPdDDpP...
+""", {"r": "#7d090b", "R": "#d9512a", "p": "#e58d34", "P": "#f9a448", "w": "#7fb0ea", "d": "#743118", "D": "#a8541c"}),
+    "letter": ("""
+.wwwwwwwwwwwwww.
+wsWWWWWWWWWWWWsw
+wWsWWWWWWWWWWsWw
+wWWsWWWWWWWWsWWw
+wWWWsWWWWWWsWWWw
+wWWWWssrrssWWWWw
+wWWWsWrrrrWsWWWw
+wWWsWWrrrrWWsWWw
+wWsWWWWrrWWWWsWw
+wsWWWWWWWWWWWWsw
+.wwwwwwwwwwwwww.
+""", {"w": "#d9b48a", "W": "#fff6e0", "s": "#d9b48a", "r": "#d92b2b"}),
     "chicken": ("""
 .......rr.......
 ......rrrr......
@@ -365,135 +315,30 @@ oaaaaaaaaaaaaaao
 """, {"w": "#fffaf0", "d": "#dcc3bd", "k": PLUM, "r": "#e0413c", "y": "#ffb02e"}),
 }
 
-CROPS = ["""
-........
-........
-........
-........
-...l....
-....l.l.
-..l.Ll..
-....g...
-""", """
-........
-..l...l.
-..Ll.lL.
-...LgL..
-.l..g.l.
-.Ll.gLL.
-..LLgL..
-....g...
-""", """
-.l..l..l
-.Ll.L.lL
-..LLLLL.
-l.LLgLL.
-LLLgggLl
-.LLpppL.
-..pPPPp.
-..pPPPp.
-"""]
-
-
-def tiles():
-    dice = random.Random(9)
-    grass, draw = new(64, 32)  # seen from above, with tufts and a few flowers
-    draw.rectangle((0, 0, 63, 31), fill=rgb("#4fa83a"))
-    for _ in range(60):
-        x, y = dice.randrange(64), dice.randrange(32)
-        for dx, dy, shade in ((0, 0, "#3a9035"), (1, -1, "#6fc342"), (2, 0, "#3a9035")):
-            grass.putpixel(((x + dx) % 64, (y + dy) % 32), rgb(shade))
-    for _ in range(5):
-        x, y, petal = dice.randrange(64), dice.randrange(32), dice.choice(["#ffe9b0", "#ff9fbf", "#a9d7ff"])
-        for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-            grass.putpixel(((x + dx) % 64, (y + dy) % 32), rgb(petal))
-        grass.putpixel((x, y), rgb("#ffb02e"))
-
-    edge, draw = new(64, 12)  # the grass that hangs over the soil
-    draw.rectangle((0, 0, 63, 5), fill=rgb("#4fa83a"))
-    for x in range(64):
-        depth = 5 + [1, 3, 4, 2, 0, 2, 3, 1][x % 8] + dice.randrange(2)
-        for y in range(depth + 1):
-            edge.putpixel((x, y), rgb("#4fa83a" if y < depth - 2 else "#3a9035" if y < depth else "#1b5a33"))
-        if x % 3 == 0:
-            edge.putpixel((x, 1), rgb("#8bd64f"))
-
-    soil, draw = new(64, 32)
-    draw.rectangle((0, 0, 63, 31), fill=rgb("#6b3a28"))
-    for _ in range(46):
-        x, y = dice.randrange(64), dice.randrange(32)
-        w = dice.randrange(2, 5)
-        for i in range(w):
-            soil.putpixel(((x + i) % 64, y), rgb("#7d4830"))
-            soil.putpixel(((x + i) % 64, (y + 1) % 32), rgb("#54291f"))
-    for _ in range(5):
-        x, y = dice.randrange(60), dice.randrange(28)
-        for dx, dy, shade in ((0, 0, GRAY[2]), (1, 0, GRAY[3]), (0, 1, GRAY[1]), (1, 1, GRAY[2]), (2, 1, GRAY[1])):
-            soil.putpixel((x + dx, y + dy), rgb(shade))
-
-    fence, draw = new(32, 22)
-    for y in (6, 14):
-        draw.rectangle((0, y, 31, y + 3), fill=rgb("#b9774a"))
-        draw.line((0, y, 31, y), fill=rgb("#e0a870"))
-        draw.line((0, y + 3, 31, y + 3), fill=rgb("#6b3a28"))
-    draw.rectangle((11, 0, 18, 21), fill=rgb(PLUM))
-    draw.rectangle((12, 1, 17, 21), fill=rgb("#c98a58"))
-    draw.rectangle((12, 1, 13, 21), fill=rgb("#efc08a"))
-    draw.rectangle((17, 2, 17, 21), fill=rgb("#8a4f34"))
-
-    row, _ = new(96, 14)  # a bed of crops, from a seedling to a turnip
-    for i in range(8):
-        stage = min(2, i // 2 if i < 6 else 2)
-        plant = grid(CROPS[stage], {"l": LEAF[3], "L": LEAF[2], "g": LEAF[1], "p": "#8e2a6b", "P": "#c9458f"})
-        row.alpha_composite(outline(plant, LEAF[0]), (i * 12 + 1, 4))
-    return {"grass": grass, "edge": edge, "soil": soil, "fence": fence, "crops": row}
-
-
-def hills(colors, seed, height, waves):
-    """A strip of hills that repeats without a seam."""
-    import math
-    dice, width = random.Random(seed), 256
-    image, _ = new(width, height)
-    for x in range(width):
-        top = int(height * 0.45 - sum(a * math.sin(2 * math.pi * (x * n / width) + p) for n, a, p in waves))
-        for y in range(max(0, top), height):
-            depth = y - top
-            shade = colors[0] if depth < 2 else colors[1] if depth < 9 + (x * 7 + y * 3) % 4 else colors[2]
-            image.putpixel((x, y), rgb(shade))
-        if dice.random() < 0.5 and top > 1:
-            image.putpixel((x, top - 1), rgb(colors[1]))
-    return image
-
-
-def woods():
-    """A row of fir trees that repeats without a seam."""
-    dice, (image, _) = random.Random(21), new(256, 46)
-    shades = ["#0d3339", "#14514a", "#1e6b4e", "#3a8f55"]
-    for x in sorted((dice.randrange(256) for _ in range(34)), key=lambda _: dice.random()):
-        tall, wide = dice.randrange(22, 40), dice.randrange(6, 9)
-        for y in range(tall):
-            layer = (y % 9) / 9
-            half = int(wide * (y / tall) * 0.75 + layer * 3.2) if y > 1 else 0
-            for dx in range(-half, half + 1):
-                shade = shades[0] if abs(dx) == half or y % 9 == 8 else shades[2] if dx < 0 else shades[1]
-                if dx < -half * 0.3 and y % 9 in (4, 5):
-                    shade = shades[3]
-                image.putpixel(((x + dx) % 256, 45 - tall + y + 1), rgb(shade))
-    return image
-
-
-def cloud(seed, blobs, width, height):
-    image, draw = new(width, height)
-    for x, y, r in blobs:
-        draw.ellipse((x - r, y - r, x + r, y + r), fill=rgb("#ffffff"))
-    draw.rectangle((0, height - 3, width, height), fill=(0, 0, 0, 0))
-    dice = random.Random(seed)
-    for y in range(height):
-        for x in range(width):
-            if image.getpixel((x, y))[3]:
-                low = y / height + (0.06 if (x + y) % 2 else -0.06)
-                image.putpixel((x, y), rgb("#ffffff" if low < 0.5 else "#dff1fb" if low < 0.72 else "#a9d3ea"))
-    return image
+def ground_tiles():
+    """The soil behind the page and the grass that hangs over it, for one season."""
+    found = {}
+    for season, colors in scene.SEASONS.items():
+        dice, dark = random.Random(9), {"spring": "#8a4a1e", "summer": "#824418", "fall": "#7a3a22", "winter": "#8fb8dc"}[season]
+        light, deep = {"winter": ("#a5cbe8", "#7aa6d0")}.get(season, ("#9c5826", "#6f3816"))
+        soil, draw = new(64, 64)
+        draw.rectangle((0, 0, 63, 63), fill=rgb(dark))
+        for _ in range(90):
+            x, y, wide = dice.randrange(64), dice.randrange(64), dice.randrange(2, 6)
+            for i in range(wide):
+                soil.putpixel(((x + i) % 64, y), rgb(light))
+                soil.putpixel(((x + i + 1) % 64, (y + 1) % 64), rgb(deep))
+        for _ in range(4):
+            x, y = dice.randrange(58), dice.randrange(58)
+            soil.alpha_composite(grid(".st.\nsstd\nsddd", {"s": "#937966", "t": "#b8a284", "d": "#58474e"}), (x, y))
+        edge, _ = new(64, 14)
+        shades = colors["grass"]
+        for x in range(64):
+            depth = 7 + [1, 3, 5, 2, 0, 3, 4, 1][x % 8] + dice.randrange(2)
+            for y in range(min(14, depth + 1)):
+                edge.putpixel((x, y), rgb(shades[0] if y == depth else shades[1] if y >= depth - 2 else shades[dice.choice((1, 2, 2, 2, 3, 3, 4))]))
+        found |= {f"soil-{season}": soil, f"edge-{season}": edge}
+    return found
 
 
 def mailbox():
@@ -540,8 +385,13 @@ def frames():
     draw.rectangle((1, 1, 10, 10), fill=rgb("#ffc677"))
     sign = frame(12, ["#5b2b2a", AMBER, GLOW, WOOD], "#ffc576")
     lit = frame(12, ["#5b2b2a", GLOW, "#ffd257", AMBER], "#ffe9b0")
+    tab, draw = new(12, 12)  # the toolbar's slots
+    draw.rectangle((0, 0, 11, 11), fill=rgb("#dc7b05"))
+    draw.rectangle((1, 1, 10, 10), fill=rgb("#ffd9a0"))
+    draw.rectangle((2, 2, 10, 10), fill=rgb("#fdbc6e"))
+    bar = frame(12, ["#5b2b2a", AMBER, GLOW, WOOD], "#3b1a2c")
     note = frame(12, ["#8a5a3c", "#fff3d6"], "#ffeecb")
-    return {"frame": panel, "slot": slot, "sign": sign, "sign-lit": lit, "note": note}
+    return {"frame": panel, "slot": slot, "sign": sign, "sign-lit": lit, "note": note, "tool": tab, "bar": bar}
 
 
 def stars():
@@ -555,99 +405,282 @@ def stars():
     return image
 
 
-def dial(night):
-    """The sun or the moon on the clock."""
-    image, draw = new(17, 17)
-    draw.ellipse((3, 3, 13, 13), fill=rgb("#cdd9f2" if night else "#ffd23f"))
-    draw.ellipse((4, 4, 10, 10), fill=rgb("#f3f6ff" if night else "#fff3a0"))
-    if night:
-        draw.ellipse((7, 1, 16, 10), fill=(0, 0, 0, 0))
-    else:
-        for x, y in ((8, 0), (8, 16), (0, 8), (16, 8), (2, 2), (14, 2), (2, 14), (14, 14)):
-            image.putpixel((x, y), rgb(GLOW))
+def cloud(blobs, width, height):
+    image, draw = new(width, height)
+    for x, y, r in blobs:
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=rgb("#ffffff"))
+    draw.rectangle((0, height - 3, width, height), fill=(0, 0, 0, 0))
+    for y in range(height):
+        for x in range(width):
+            if image.getpixel((x, y))[3]:
+                low = y / height + (0.06 if (x + y) % 2 else -0.06)
+                image.putpixel((x, y), rgb("#ffffff" if low < 0.5 else "#dff1fb" if low < 0.72 else "#b4d9ee"))
     return image
 
 
-def share(pictures):
+def in_the_air():
+    """What drifts through each season: petals, seeds, leaves, snow. Fits together on all sides."""
+    shapes = {"spring": (["aab", ".bb"], [("#ffc0dc", "#ff8fc0"), ("#fff3f8", "#ffc0dc")], 15), "summer": ([".a.", "aba", ".a."], [("#ffffff", "#ffe9a0")], 8),
+              "fall": ([".aa.", "aabb", ".bba", "b..."], [("#fdbf2e", "#e0701a"), ("#f07a2a", "#b8341a")], 14), "winter": ([".a.", "aba", ".a."], [("#ffffff", "#ffffff"), ("#e6f8ff", "#ffffff")], 30)}
+    found = {}
+    for season, (rows, shades, many) in shapes.items():
+        dice, (image, _) = random.Random(5), new(128, 128)
+        for i in range(many):
+            x, y, (a, b) = dice.randrange(128), dice.randrange(128), dice.choice(shades)
+            for dy, row in enumerate(["a"] if season == "winter" and i % 3 else rows[::dice.choice((1, -1))]):
+                for dx, letter in enumerate(row):
+                    if letter != ".":
+                        image.putpixel(((x + dx) % 128, (y + dy) % 128), rgb(a if letter == "a" else b))
+        found[f"air-{season}"] = image
+    return found
+
+
+def clock():
+    """The clock: a round piece of sky, and three plates for the day, the weather and the time."""
+    image, draw = new(76, 58)
+    for grow, shade in ((0, "#5b2b2a"), (1, AMBER), (2, GLOW), (3, WOOD)):  # round part
+        draw.ellipse((grow, 2 + grow, 53 - grow, 55 - grow), fill=rgb(shade))
+    sky = ["#26305e", "#3f4a86", "#6a78b8", "#9bb0e6", "#96d5ff", "#bff2ff", "#d8faff"]
+    for y in range(58):
+        for x in range(28):
+            if (x - 26.5) ** 2 + (y - 28.5) ** 2 < 22.6 ** 2:
+                image.putpixel((x, y), rgb(sky[max(0, min(6, 6 - int((y - 5 + (x + y) % 2) / 7)))]))
+    for x, y in ((20, 45), (24, 40), (15, 41), (22, 49)):
+        image.putpixel((x, y), rgb("#fff6c2"))
+    draw.rectangle((26, 0, 75, 57), fill=rgb("#5b2b2a"))
+    for i, shade in enumerate((AMBER, GLOW, WOOD)):
+        draw.rectangle((27 + i, 1 + i, 74 - i, 56 - i), fill=rgb(shade))
+    draw.rectangle((30, 4, 71, 53), fill=rgb(AMBER))
+    for top, bottom in ((4, 18), (39, 53)):
+        draw.rectangle((30, top, 71, bottom), fill=rgb(BARK))
+        draw.rectangle((31, top + 1, 70, bottom - 1), fill=rgb("#ffd9a0"))
+        draw.rectangle((31, top + 1, 70, top + 1), fill=rgb("#fff0cc"))
+        draw.rectangle((31, bottom - 2, 70, bottom - 1), fill=rgb(PAPER))
+    for left in (31, 54):
+        draw.rectangle((left, 21, left + 16, 36), fill=rgb(BARK))
+        draw.rectangle((left + 1, 22, left + 15, 35), fill=rgb("#a1edff"))
+    draw.rectangle((49, 25, 52, 32), fill=rgb(GLOW))
+    draw.rectangle((50, 26, 51, 31), fill=rgb("#ffd257"))
+    return image
+
+
+def corner_icons():
+    """Small pictures for the clock: the weather and the season."""
+    flower = lambda petal, middle: {"p": petal, "m": middle, "g": "#1b7900", "l": "#5ab81d"}
+    return {
+        "season-spring": grid("""
+....pp.....
+...pppp....
+.pppmmppp..
+.pppmmppp..
+...pppp....
+....pp..ll.
+.ll..g.ll..
+..ll.gll...
+...lgg.....
+""", flower("#ff8fc8", "#ffe14a")),
+        "season-summer": grid("""
+...p.p.p...
+..ppppppp..
+.pppmmmppp.
+..pmmmmmp..
+.pppmmmppp.
+..ppppppp..
+...p.g.p...
+..ll.g.ll..
+...llgll...
+""", flower("#ffc928", "#8a4a1a")),
+        "season-fall": grid("""
+.....a.....
+..a.aaa.a..
+..aabbbaa..
+.aabbcbbaa.
+aabbbcbbbaa
+..aabcbaa..
+.aaaacaaaa.
+.....c.....
+.....c.....
+""", {"a": "#e0501a", "b": "#fdbf2e", "c": "#8a2a14"}),
+        "season-winter": grid("""
+.....a.....
+..a..a..a..
+...a.a.a...
+....aba....
+.aaabbbaaa.
+....aba....
+...a.a.a...
+..a..a..a..
+.....a.....
+""", {"a": "#ffffff", "b": "#5aa2e4"}),
+        "weather-day": grid("""
+.....o.....
+..o.....o..
+....yyy....
+...ywwyy...
+.o.ywyyy.o.
+...yyyyy...
+....yyy....
+..o.....o..
+.....o.....
+""", {"o": "#fa9305", "y": "#ffd23f", "w": "#fff8c8"}),
+        "weather-night": grid("""
+....www....
+..wwwa..s..
+.wwwa......
+.www.....s.
+.www.......
+.wwwa...a..
+..wwwaaww..
+....www....
+...........
+""", {"w": "#f3f6ff", "a": "#a9b8e8", "s": "#fff6c2"}),
+        "sun": grid(".yy.\nyway\nyyay\n.yy.".replace("a", "y"), {"y": "#ffd23f", "w": "#fff8c8"}),
+        "tick": grid("""
+..........gg
+.........gGg
+........gGg.
+.gg....gGg..
+gGGg..gGg...
+.gGGggGg....
+..gGGGg.....
+...gGg......
+....g.......
+""", {"g": "#0b4a14", "G": "#34ab00"}),
+        "moon": grid(".ww.\nwwa.\nwaa.\n.ww.", {"w": "#f3f6ff", "a": "#a9b8e8"}),
+    }
+
+
+def portrait():
+    """Clover, the chicken who explains things in the dialogue box, 60 x 60."""
+    image, draw = new(60, 60)
+    line, white, cream, shade, deep = "#4a170e", "#fffdf4", "#f6e6d0", "#e0bfae", "#b98a86"
+    for box in ((20, 0, 30, 14), (28, 1, 37, 14), (14, 5, 23, 16)):  # comb
+        draw.ellipse(box, fill=rgb(line))
+        draw.ellipse((box[0] + 1, box[1] + 1, box[2] - 1, box[3] - 1), fill=rgb("#d92b2b"))
+        draw.ellipse((box[0] + 2, box[1] + 2, box[0] + 5, box[1] + 6), fill=rgb("#ff7a5c"))
+    draw.ellipse((3, 32, 57, 84), fill=rgb(line))  # body
+    draw.ellipse((4, 33, 56, 84), fill=rgb(cream))
+    draw.ellipse((9, 9, 47, 48), fill=rgb(line))  # head
+    draw.ellipse((10, 10, 46, 47), fill=rgb(cream))
+    draw.rectangle((11, 30, 46, 46), fill=rgb(cream))
+    draw.ellipse((12, 11, 41, 38), fill=rgb(white))
+    for x in range(60):  # shade on the right and below the head, in small feathers
+        for y in range(8, 60):
+            if image.getpixel((x, y)) in (rgb(cream), rgb(white)):
+                far = x + (y * 3) % 5 + (3 if y % 4 == 0 else 0)
+                if far > 45 and y < 44 or far > 53:
+                    image.putpixel((x, y), rgb(shade))
+                elif 46 <= y + (x * 5) % 7 // 2 <= 50 and 12 < x < 46:
+                    image.putpixel((x, y), rgb(shade if (x + y) % 5 else deep))
+    for x, y in ((14, 53), (24, 56), (33, 53), (43, 56), (19, 58), (38, 58), (48, 52)):  # feathers on the chest
+        draw.line((x, y, x + 2, y + 2), fill=rgb(shade))
+        draw.line((x + 2, y + 2, x + 4, y), fill=rgb(shade))
+    for x in (14, 34):  # eyes
+        draw.rectangle((x, 22, x + 5, 30), fill=rgb(line))
+        draw.rectangle((x + 1, 21, x + 4, 31), fill=rgb(line))
+        draw.rectangle((x + 1, 26, x + 4, 29), fill=rgb("#7a3a1c"))
+        draw.rectangle((x + 1, 22, x + 2, 24), fill=rgb("#ffffff"))
+        draw.point((x + 4, 29), fill=rgb("#ffd9a0"))
+    for x in (10, 38):  # cheeks
+        draw.rectangle((x, 32, x + 5, 34), fill=rgb("#ffb0a0"))
+        draw.line((x + 1, 35, x + 4, 35), fill=rgb("#ffc8b4"))
+    draw.polygon([(20, 30), (33, 30), (30, 38), (26, 40), (23, 38)], fill=rgb(line))  # beak
+    draw.polygon([(21, 31), (32, 31), (29, 36), (24, 36)], fill=rgb("#ffb02e"))
+    draw.line((23, 31, 28, 31), fill=rgb("#ffe08a"))
+    draw.polygon([(24, 37), (29, 37), (27, 39)], fill=rgb("#e0701a"))
+    draw.rectangle((24, 41, 29, 45), fill=rgb("#d92b2b"))
+    draw.line((24, 41, 24, 44), fill=rgb("#ff7a5c"))
+    return image
+
+
+EVERYBODY = ("farmer1", 300, 92), ("farmer2", 328, 92), ("chicken", 356, 98), ("chicken", 272, 104)
+
+
+def everybody(picture, pictures, left=0, top=0, people=EVERYBODY):
+    """Put the two farmers and the chickens on a picture of the farm."""
+    for name, x, floor in people:
+        scene.shadow(picture, x - left, scene.SKY + floor - top - 1, 14, 5)
+        picture.alpha_composite(pictures[name], (x - pictures[name].width // 2 - left, scene.SKY + floor - pictures[name].height - top))
+    return picture
+
+
+def share(farm, pictures):
     """The picture that chats show next to a link to the website, 1200 x 630."""
-    image, draw = new(400, 210)
-    for y in range(210):
-        draw.line((0, y, 400, y), fill=rgb(["#2f6da3", "#4b93c4", "#74b8dc", "#a5d8ea", "#d5eeee"][min(4, y // 26)]))
-    for name, x, y in (("cloud1", 24, 30), ("cloud2", 330, 24), ("hills-far", 0, 76), ("hills-far", 256, 76), ("woods", 0, 116), ("woods", 256, 116), ("hills", 0, 112), ("hills", 256, 112)):
-        image.alpha_composite(pictures[name], (x, y))
-    for x in range(0, 400, 64):
-        for y in (160, 192):
-            image.alpha_composite(pictures["grass"], (x, y)) if y + 32 <= 210 else image.alpha_composite(pictures["grass"].crop((0, 0, 64, 210 - y)), (x, y))
-    for name, x, y in (("house", 40, 92), ("cabin", 268, 102), ("tree1", 0, 104), ("tree2", 344, 104), ("farmer1", 176, 158), ("farmer2", 204, 158), ("mailbox", 150, 160)):
-        image.alpha_composite(pictures[name], (x, y))
+    image = everybody(farm.crop((120, 30, 520, 240)), pictures, 120, 30)
     logo = pictures["logo"]
-    image.alpha_composite(logo, ((400 - logo.width) // 2, 34))
+    image.alpha_composite(logo, ((400 - logo.width) // 2, 14))
     return image.resize((1200, 630), Image.NEAREST)
 
 
-def poster(pictures):
+def poster(farm, pictures):
     """The picture for the game in Moonlight's list, 600 x 900."""
     image, draw = new(200, 300)
-    for y in range(300):
-        draw.line((0, y, 200, y), fill=rgb(["#2f6da3", "#4b93c4", "#74b8dc", "#a5d8ea", "#d5eeee"][min(4, y // 34)]))
-    image.alpha_composite(pictures["cloud1"], (10, 62))
-    image.alpha_composite(pictures["cloud2"], (142, 84))
-    image.alpha_composite(pictures["hills-far"], (0, 105))
-    image.alpha_composite(pictures["hills"], (0, 140))
-    draw.rectangle((0, 196, 200, 300), fill=rgb("#4fa83a"))
-    for x in range(0, 200, 64):
-        for y in range(200, 300, 32):
-            image.alpha_composite(pictures["grass"], (x, y))
-    image.alpha_composite(pictures["house"], (47, 138))
-    image.alpha_composite(pictures["tree1"], (-14, 146))
-    image.alpha_composite(pictures["tree2"], (158, 150))
-    image.alpha_composite(pictures["farmer1"], (78, 226))
-    image.alpha_composite(pictures["farmer2"], (106, 226))
-    image.alpha_composite(pictures["logo"], ((200 - pictures["logo"].width) // 2, 18))
+    top = 30
+    draw.rectangle((0, 0, 200, top), fill=farm.getpixel((0, 0)))
+    image.alpha_composite(farm.crop((150, 0, 350, scene.HEIGHT)), (0, top))
+    everybody(image, pictures, 150, -top)
+    image.alpha_composite(pictures["cloud1"], (8, 60))
+    image.alpha_composite(pictures["logo"], ((200 - pictures["logo"].width) // 2, 22))
     return image.resize((600, 900), Image.NEAREST)
 
 
+def smoke():
+    image, draw = new(9, 9)
+    draw.ellipse((0, 1, 7, 8), fill=rgb("#ffffff", 190))
+    draw.ellipse((3, 0, 8, 5), fill=rgb("#ffffff", 190))
+    return image
+
+
 def main():
-    IMG.mkdir(parents=True, exist_ok=True)
-    (ROOT / "src/FarmLink.Starter/Sunshine").mkdir(exist_ok=True)
+    for folder in (IMG, APP):
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("*.png"):
+            old.unlink()
+    (APP.parent / "Sunshine").mkdir(exist_ok=True)
     pictures = {
         "logo": draw_logo(), "mark": outline(TURNIP), "mailbox": mailbox(),
-        "house": house(104, 84, ["#8c5332", "#c98a58", "#e8b27c", "#6b3324"], ["#5d1f33", "#a23a3f", "#cf5b48", "#ee8a5f"], 3),
-        "cabin": house(84, 74, ["#5f6f86", "#93a9bd", "#bed0da", "#3c4560"], ["#1c3f5e", "#2f6f92", "#4b9ab3", "#7cc4cb"], 8, wide_window=False),
-        "tree1": tree(3), "tree2": tree(14),
         "farmer1": farmer(["#5b2b1f", "#8a4a2a"], ["#28508f", "#3f7fc4"], ["#3b3a63", "#565a91"], hat=["#b9772a", "#e8b04a", "#ffd97a"]),
         "farmer2": farmer(["#c2571f", "#ef8a3a"], ["#1b6b38", "#3a9a35"], ["#6b3a28", "#94553a"]),
-        "hills-far": hills(["#8fc7c9", "#6aa9b8", "#5b98ad"], 1, 70, [(1, 10, 0.4), (2, 8, 1.7), (5, 3, 0.2)]),
-        "hills": hills(["#9ad46a", "#58ab55", "#3f8f52"], 2, 60, [(1, 7, 2.6), (3, 6, 0.9), (4, 3, 2.2)]),
-        "woods": woods(),
-        "cloud1": cloud(1, [(16, 20, 12), (32, 14, 14), (50, 17, 13), (64, 23, 9)], 74, 30),
-        "cloud2": cloud(2, [(10, 14, 8), (22, 10, 10), (34, 15, 8)], 44, 22),
-        **tiles(), **frames(), "stars": stars(), "sun": dial(False), "moon": dial(True),
+        "cloud1": cloud([(16, 20, 12), (32, 14, 14), (50, 17, 13), (64, 23, 9)], 74, 30), "cloud2": cloud([(10, 14, 8), (22, 10, 10), (34, 15, 8)], 44, 22),
+        **ground_tiles(), **frames(), **in_the_air(), **corner_icons(), "stars": stars(), "clock": clock(), "portrait": portrait(), "smoke": smoke(),
         **{name: outline(grid(rows, colors)) for name, (rows, colors) in ITEMS.items()},
     }
-    pictures |= {f"{name}-lit": lit_windows(pictures[name]) for name in ("house", "cabin")}
+    farms = {season: scene.farm(season, pictures) for season in scene.SEASONS}
+    pictures |= {f"farm-{season}": picture for season, (picture, _) in farms.items()} | {"farm-lit": farms["spring"][1]}
+    pictures |= {f"sky-{season}": scene.sky(colors) for season, colors in scene.SEASONS.items()}
+    farms = {season: (scene.with_sky(season, picture), lights) for season, (picture, lights) in farms.items()}
+    unused = {"mark", "mailbox"}  # only parts of other pictures
     for name, picture in pictures.items():
-        picture.save(IMG / f"{name}.png", optimize=True)
+        if name not in unused:
+            save(picture, IMG / f"{name}.png")
+
+    left, top, tall = 134, scene.SKY - 60, 132  # the piece of the farm at the top of the app
+    for season, (picture, lights) in farms.items():
+        people = (("farmer1", 314, 53), ("farmer2", 336, 53), ("chicken", 359, 54))
+        save(everybody(picture.crop((left, top, left + 368, top + tall)), pictures, left, top, people), APP / f"farm-{season}.png")
+    save(farms["spring"][1].crop((left, top, left + 368, top + tall)), APP / "farm-lit.png")
+    for name in ("logo", "slot", "frame", "note", "tick", "home", "screens", "router", "key", "pad", *(f"{kind}-{season}" for kind in ("soil", "edge") for season in farms)):
+        save(pictures[name], APP / f"{name}.png")
 
     icon, _ = new(32, 32)
     mark = pictures["mark"].crop(pictures["mark"].getbbox())
     icon.alpha_composite(mark, ((32 - mark.width) // 2, (32 - mark.height) // 2))
     icon.resize((256, 256), Image.NEAREST).save(IMG / "icon.png", optimize=True)
-    icon.resize((256, 256), Image.NEAREST).save(ROOT / "src/FarmLink.Starter/FarmLink.ico", sizes=[(size, size) for size in (16, 32, 48, 64, 128, 256)])
-    share(pictures).convert("RGB").save(IMG / "share.png", optimize=True)
-    poster(pictures).save(ROOT / "src/FarmLink.Starter/Sunshine/poster.png", optimize=True)
+    icon.resize((256, 256), Image.NEAREST).save(APP.parent / "FarmLink.ico", sizes=[(size, size) for size in (16, 32, 48, 64, 128, 256)])
+    share(farms["spring"][0], pictures).convert("RGB").save(IMG / "share.png", optimize=True)
+    poster(farms["spring"][0], pictures).save(APP.parent / "Sunshine/poster.png", optimize=True)
 
     if (sheet_path := __import__("sys").argv[1:]):  # everything on one page, to look at it
-        sheet = Image.new("RGBA", (1500, 1250), rgb("#7ab8d8"))
+        sheet = Image.new("RGBA", (1500, 1500), rgb("#7ab8d8"))
         x = y = tallest = 0
-        for picture in pictures.values():
+        for picture in [p for name, p in pictures.items() if p.width < 200]:
             big = picture.resize((picture.width * 3, picture.height * 3), Image.NEAREST)
             if x + big.width > sheet.width:
                 x, y, tallest = 0, y + tallest + 9, 0
             sheet.alpha_composite(big, (x, y))
             x, tallest = x + big.width + 9, max(tallest, big.height)
         sheet.save(sheet_path[0])
-    print(f"{len(pictures)} pictures, {sum((IMG / f'{name}.png').stat().st_size for name in pictures) / 1024:.0f} KB")
+    print(f"{len(pictures)} pictures, {sum(file.stat().st_size for file in IMG.glob('*.png')) / 1024:.0f} KB")
 
 
 main()

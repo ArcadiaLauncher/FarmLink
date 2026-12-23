@@ -3,6 +3,15 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+### Added
+- The search in the taskbar finds FarmLink, also as "Farm Link".
+- The game opens together with FarmLink once the streaming is set up. A tick at the bottom of the window turns that off.
+- A button for the website. "Help" opens the answers to common problems there.
+### Changed
+- The app and the website show a farm seen from above, in the season and at the time of day that you have.
+- On the website, a chicken shows the way, and you can tick off the steps.
+
 ## [0.3.1] - 2026-12-23
 ### Changed
 - "Help" and "Show me how" open the website with the steps.

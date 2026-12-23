@@ -7,7 +7,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>FarmLink</AssemblyName>
     <RootNamespace>FarmLink.Starter</RootNamespace>
-    <Version>0.3.1</Version>
+    <Version>0.4.0</Version>
     <ApplicationIcon>FarmLink.ico</ApplicationIcon>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>
@@ -26,7 +26,7 @@
     <EmbeddedResource Include="Sunshine\*" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="FarmLink.ico" LogicalName="FarmLink.ico" />
     <!-- the app looks like the website -->
-    <EmbeddedResource Include="..\..\website\fonts\farmlink.ttf" LogicalName="farmlink.ttf" />
-    <EmbeddedResource Include="..\..\website\img\logo.png;..\..\website\img\hills.png;..\..\website\img\hills-far.png;..\..\website\img\cloud1.png;..\..\website\img\cloud2.png" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\website\fonts\*.ttf" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Pictures\*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

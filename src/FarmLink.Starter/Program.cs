@@ -18,7 +18,7 @@ namespace FarmLink.Starter;
 ///   FarmLink.exe friend    opens the friend's copy and stays until it closes, so the streaming program knows when they stop playing.
 ///   FarmLink.exe cover     fills the friend's screen until the game is there, and again after it.
 ///   FarmLink.exe setup     gives the streaming program its settings. Needs administrator rights.
-///   FarmLink.exe shortcut  puts the window on the desktop.
+///   FarmLink.exe shortcut  puts the window on the desktop and into the Start menu, where the search in the taskbar finds it.
 /// Anything after 'host' or 'friend' is passed on to the game.
 /// </remarks>
 internal static class Program
@@ -38,6 +38,7 @@ internal static class Program
             switch (role)
             {
                 case "app":
+                    StreamSetup.UseTestFolder(args);
                     Thread window = new(App.Run); // not on this thread, because HostSound can't work next to a window's thread
                     window.SetApartmentState(ApartmentState.STA);
                     window.Start();
@@ -46,7 +47,8 @@ internal static class Program
                 case "setup":
                     return StreamSetup.Run(args);
                 case "shortcut":
-                    App.AddShortcut();
+                    Shortcuts.Add(Shortcuts.Desktop);
+                    Shortcuts.Add(Shortcuts.StartMenu);
                     return 0;
             }
             if (role == "cover")
@@ -211,6 +213,9 @@ internal static class Program
 
     private static Process? FindCopy(string role) =>
         CommandLines().Where(copy => copy.Value.Contains("--farmlink-" + role)).Select(copy => TryGet(copy.Key)).FirstOrDefault(process => process != null);
+
+    /// <summary>Whether any copy of the game is open that isn't the friend's.</summary>
+    public static bool IsHostPlaying => FindCopy("host") != null || IsNormalGameOpen();
 
     private static bool IsNormalGameOpen() =>
         CommandLines().Values.Any(line => !line.Contains("--farmlink-")) || Process.GetProcessesByName("Stardew Valley").Length > 0;
