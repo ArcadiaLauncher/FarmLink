@@ -80,7 +80,7 @@ function draw() {
   if (answer) button.disabled = false;
   const about = !isOpen ? "You can type it here as soon as the farm is open."
     : !takesPin ? "Tell the number to your friend, who types it in FarmLink."
-    : answer?.isRight ? "Connected! Now start Stardew Valley in Moonlight."
+    : answer?.isRight ? "Connected! Now choose the PC again in Moonlight."
     : answer ? "That number didn't fit. Choose the PC again in Moonlight and type the new one." : button.disabled ? "Connecting. This takes a few seconds..." : failed;
   if ($("pin-about").textContent !== about) $("pin-about").textContent = about; // else a screen reader says it again
 }

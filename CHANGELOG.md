@@ -2,6 +2,8 @@
 Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
+### Changed
+- The website's directions for the Xbox name the buttons in Moonlight, say that the PC has to be chosen again after the number, and explain how to stop.
 
 ## [0.11.0] - 2026-12-24
 ### Added
