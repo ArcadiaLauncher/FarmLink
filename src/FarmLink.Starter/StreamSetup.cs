@@ -33,7 +33,9 @@ internal static class StreamSetup
             (Folder, IsTest) = (folder.Substring(FolderSwitch.Length), true);
     }
 
-    public static bool IsInstalled => StateOf(Service) != null && StateOf(ControllerDriver, driver: true) != null;
+    public static bool HasSunshine => StateOf(Service) != null;
+    public static bool HasControllers => StateOf(ControllerDriver, driver: true) != null;
+    public static bool IsInstalled => HasSunshine && HasControllers;
     public static bool IsRunning => StateOf(Service) == ServiceControllerStatus.Running;
 
     /// <summary>Whether Sunshine already starts this copy of FarmLink, on the friend's screen and with the friend's sound.</summary>

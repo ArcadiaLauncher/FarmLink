@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
@@ -22,15 +21,16 @@ internal static class KeepRunning
     [DllImport("kernel32", SetLastError = true)]
     private static extern bool SetProcessInformation(IntPtr process, int what, ref PowerThrottling value, int size);
 
+    private static Action<bool> SetActive = null!;
+
     /// <summary>Make the game believe its window is always in front.</summary>
+    /// <remarks>Changing the setter itself isn't enough: it's so small that the compiler copies it into the loop that hears about the focus.</remarks>
     public static void AlwaysActive(Harmony harmony)
     {
         Type platformType = AccessTools.TypeByName("Microsoft.Xna.Framework.GamePlatform");
-        MethodInfo setActive = AccessTools.PropertySetter(platformType, "IsActive");
-        harmony.Patch(setActive, prefix: new HarmonyMethod(typeof(KeepRunning), nameof(BeforeSetActive)));
-
         object platform = AccessTools.Field(typeof(Game), "Platform").GetValue(GameRunner.instance)!;
-        setActive.Invoke(platform, new object[] { true });
+        SetActive = AccessTools.PropertySetter(platformType, "IsActive").CreateDelegate<Action<bool>>(platform);
+        harmony.Patch(AccessTools.Method(typeof(Game), nameof(Game.Tick)), prefix: new HarmonyMethod(typeof(KeepRunning), nameof(BeforeTick)));
     }
 
     /// <summary>Remove the game's extra wait for windows that aren't in front, and keep Windows from slowing down a covered window.</summary>
@@ -51,5 +51,9 @@ internal static class KeepRunning
             process.ProcessorAffinity = (IntPtr)allowed;
     }
 
-    private static void BeforeSetActive(ref bool value) => value = true;
+    private static void BeforeTick()
+    {
+        if (!GameRunner.instance.IsActive)
+            SetActive(true);
+    }
 }

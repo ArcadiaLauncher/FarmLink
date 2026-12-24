@@ -235,6 +235,14 @@ internal sealed class Driver : Mod
             case "sound to": command.Answer.SetResult(SoundOutput.Use(text)); return;
             case "rumble": Rumble.rumble(0.8f, 300f); break;
             case "things to touch": command.Answer.SetResult(ThingsToTouch()); return;
+            case "window event": // what Windows says when somebody clicks on this window (12) or on another one (13)
+                byte[] told = new byte[56];
+                BitConverter.GetBytes(0x200u).CopyTo(told, 0);
+                BitConverter.GetBytes(WindowNumber(Game1.game1.Window.Handle)).CopyTo(told, 8);
+                told[12] = (byte)(int)input["number"]!;
+                PushEvent(told);
+                break;
+            case "farmer screen": Game1.activeClickableMenu = new CharacterCustomization(CharacterCustomization.Source.NewFarmhand); break;
             case "give": Game1.player.addItemToInventory(ItemRegistry.Create(text, (int)input["amount"]!)); break;
             case "chest": // next to the farmer
                 Vector2 tile = Game1.player.Tile + new Vector2(1, 0);
@@ -246,6 +254,9 @@ internal sealed class Driver : Mod
         command.Answer.SetResult(true);
     }
 
+    [DllImport("SDL2", EntryPoint = "SDL_PushEvent", CallingConvention = CallingConvention.Cdecl)] private static extern int PushEvent(byte[] told);
+    [DllImport("SDL2", EntryPoint = "SDL_GetWindowID", CallingConvention = CallingConvention.Cdecl)] private static extern uint WindowNumber(IntPtr window);
+
     /// <summary>Where things are in the game's window, from 0 to 1, and what fingers have done with them.</summary>
     private static JsonObject ThingsToTouch()
     {
@@ -253,11 +264,17 @@ internal sealed class Driver : Mod
         JsonArray Place(float x, float y, float scale) => new(x * scale / window.Width, y * scale / window.Height);
         JsonArray Middle(Rectangle part) => Place(part.Center.X, part.Center.Y, Game1.options.uiScale);
         JsonArray Middles(IEnumerable<ClickableComponent> parts) => new(parts.Select(part => (JsonNode)Middle(part.bounds)).ToArray());
+        TextBox? name = Game1.activeClickableMenu is CharacterCustomization farmer ? (TextBox)AccessTools.Field(typeof(CharacterCustomization), "nameBox").GetValue(farmer)! : null;
+        TextEntryMenu? keyboard = Game1.textEntry;
         GameMenu? menu = Game1.activeClickableMenu as GameMenu;
         IClickableMenu? page = menu?.GetCurrentPage();
         Vector2 chest = Game1.GlobalToLocal(Game1.viewport, (Game1.player.Tile + new Vector2(1, 0)) * 64 + new Vector2(32, 32)), far = chest + new Vector2(-32, 128);
         return new JsonObject
         {
+            ["nameBox"] = name == null ? null : Middle(new Rectangle(name.X, name.Y, name.Width, name.Height)),
+            ["name"] = name?.Text,
+            ["letters"] = keyboard == null ? null : new JsonObject(keyboard.keys.GroupBy(key => key.name).Select(key => KeyValuePair.Create(key.Key, (JsonNode?)Middle(key.First().bounds)))),
+            ["keyboardOk"] = keyboard == null ? null : Middle(keyboard.okButton.bounds),
             ["tabs"] = menu == null ? null : Middles(menu.tabs),
             ["tab"] = menu?.currentTab,
             ["slots"] = page is InventoryPage bag ? Middles(bag.inventory.inventory) : null,

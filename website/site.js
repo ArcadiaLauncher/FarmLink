@@ -117,9 +117,13 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
 
 // The toolbar marks the part of the page that is on the screen.
 const tools = [...document.querySelectorAll(".toolbar a")];
-let isWaiting = false;
+let isWaiting = false, last = scrollY;
 function mark() {
   isWaiting = false;
+  if (Math.abs(scrollY - last) > 8) {
+    page.classList.toggle("reading", scrollY > last); // on the way down, the toolbar would cover the text
+    last = scrollY;
+  }
   const middle = innerHeight * 0.45, over = id => document.getElementById(id).getBoundingClientRect().top < middle;
   const here = over("help") ? "#help" : over("guide") ? "#" + document.querySelector(".book .open").id : over("how") ? "#how" : "#top";
   for (const tool of tools) tool.classList.toggle("here", tool.hash === here);

@@ -8,7 +8,7 @@ namespace FarmLink.Starter;
 /// <summary>What a friend in another house needs: a link for a phone, or an address for an Xbox. Neither of them is shown, only copied.</summary>
 internal sealed class InviteWindow : WoodWindow
 {
-    private const int PageWidth = 344, PageHeight = 206;
+    private const int PageWidth = 344, PageHeight = 242, RowHeight = 56;
 
     private readonly WoodButton link, xbox;
     private readonly Timer timer = new() { Interval = 500 };
@@ -19,16 +19,16 @@ internal sealed class InviteWindow : WoodWindow
     public InviteWindow(int unit, Action typePin, Action showHelp) : base(unit, "Invite a friend", PageWidth, PageHeight)
     {
         this.showHelp = showHelp;
-        this.link = this.AddButton("Copy link", 246, 28, 84, this.UseLink);
-        this.xbox = this.AddButton("Copy address", 246, 88, 84, this.UseXbox);
-        this.AddButton("Turn off", 14, 172, 72, () =>
+        this.link = this.AddButton("Copy link", 246, 26, 84, this.UseLink);
+        this.xbox = this.AddButton("Copy address", 246, 26 + RowHeight, 84, this.UseXbox);
+        this.AddButton("Turn off", 14, 206, 72, () =>
         {
             Outside.IsOn = false;
             this.Close();
         });
-        this.AddButton("New link", 92, 172, 72, this.RenewLink);
-        this.AddButton("Type the PIN", 170, 172, 84, typePin);
-        this.AddDone(260, 172, 70);
+        this.AddButton("New link", 92, 206, 72, this.RenewLink);
+        this.AddButton("Type the PIN", 246, 26 + 2 * RowHeight, 84, typePin);
+        this.AddDone(246, 206, 84);
         this.timer.Tick += (_, _) => this.Look();
         this.timer.Start();
         this.Look();
@@ -40,12 +40,12 @@ internal sealed class InviteWindow : WoodWindow
     {
         bool hasPhone = PhonePlay.IsAdded, isLoading = this.percent >= 0;
         (string Phone, string Xbox) now = (
-            !hasPhone ? "First add \"Play on a phone\" in the list."
+            !hasPhone ? "First click \"Get it\" at \"On a phone\" in FarmLink."
                 : isLoading ? $"Downloading: {this.percent}%"
                 : !Tunnel.IsAdded ? "Needs one more free download."
                 : Link == "" ? "Making the link. A few seconds..."
-                : "Send this link. It's new each time you open FarmLink.",
-            Outside.IsOpenForXbox ? "In Moonlight, your friend adds this address."
+                : "Copy the link and send it to your friend. It's new each time you open FarmLink.",
+            Outside.IsOpenForXbox ? "Copy the address and send it to your friend, who adds it in Moonlight."
                 : Outside.RouterHelps ? "One moment..."
                 : "This one needs a few more steps.");
         this.link.Text = hasPhone && !Tunnel.IsAdded ? "Get the link" : "Copy link";
@@ -95,12 +95,19 @@ internal sealed class InviteWindow : WoodWindow
 
     protected override void Draw(Graphics page)
     {
-        this.Write(page, "On a phone", 16, 26, isBold: true);
-        this.Write(page, this.says.Phone, 16, 40);
-        this.Write(page, "On an Xbox", 16, 86, isBold: true);
-        this.Write(page, this.says.Xbox, 16, 100);
-        this.Write(page, "Only send these to your friend. Your address isn't shown", 16, 134);
-        this.Write(page, "here, so this window is safe in streams and screenshots.", 16, 146);
+        (string Name, string Text)[] rows = [("On a phone", this.says.Phone), ("On an Xbox", this.says.Xbox), ("The first time", "Your friend sees a number and tells it to you. Type it here.")];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            int y = 14 + i * RowHeight;
+            using (SolidBrush dark = new(ColorTranslator.FromHtml("#d68f54")), light = new(ColorTranslator.FromHtml("#ffe0a0")))
+            {
+                page.FillRectangle(dark, 10 * this.Unit, (y + RowHeight - 7) * this.Unit, (PageWidth - 20) * this.Unit, this.Unit);
+                page.FillRectangle(light, 10 * this.Unit, (y + RowHeight - 6) * this.Unit, (PageWidth - 20) * this.Unit, this.Unit);
+            }
+            this.Write(page, rows[i].Name, 16, y, isBold: true);
+            Words.Write(page, this.Unit, rows[i].Text, this.Letters, "#3b1a2c", 16, y + 15, 220);
+        }
+        this.Write(page, "Only for your friend. Streams don't see an address here.", 16, 185);
     }
 
     protected override void Dispose(bool disposing)

@@ -126,3 +126,9 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 **Context:** On a phone, menus could only be used with the joystick. The stream can carry touches, but Sunshine would turn them into the host's own mouse, and that's why its mouse and keyboard are off.
 **Decision:** The phone's page sends the touched place over a line of its own (`/touch`) to FarmLink's app, which hands it to the friend's copy through a pipe of this Windows user. The friend's copy uses it as a mouse that only exists there (`TouchInput.cs`). The same line tells the phone whether a menu is open. Only short messages of one shape get through, and only with the invite. In the game's world, a tap only does something on a thing that can be used, because a click elsewhere would use or eat what the farmer holds.
 **Consequences:** It only works while FarmLink's app is open, which the phone needs anyway, and not in the Moonlight app or on an Xbox. The place is measured on the whole picture, so the friend's game has to fill its screen, as it does.
+
+## D-022: FarmLink's window shows one thing at a time (2026-12-24)
+**Status:** accepted
+**Context:** The window listed seven rows, up to seven row buttons and seven more below them. Everything had to fit into short words, and it wasn't clear what to click next.
+**Decision:** Until the setup is done, the window shows only its next step, with one button that also has the focus. After that it shows the three ways in which a friend can join. What is needed rarely is behind "More".
+**Consequences:** If something breaks later, such as an unplugged second monitor, its step takes the place of the ways to join until it's fixed. A new option needs a place in one of the three pages, not another button at the bottom.

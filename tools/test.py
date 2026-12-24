@@ -212,6 +212,9 @@ def test_controllers():
     friend.ask("patch on", "KeepRunning")
     check("(proof) without FarmLink a background copy ignores the controller", not moved["friend"], moved)
     check("and it works again afterwards", push(host, friend, leftx=1) == {"host": False, "friend": True})
+    friend.ask("window event", number=13)  # what the window hears when somebody clicks on another one
+    time.sleep(0.3)
+    check("it goes on working after its window has lost the focus", push(host, friend, leftx=-1) == {"host": False, "friend": True} and friend.state()["active"])
 
 
 def test_gamepad():
@@ -281,12 +284,15 @@ def test_pointer():
     friend.tap("b")
     friend.wait("the menu", lambda s: s["menu"] == "GameMenu", 5)
     first, hits, places = friend.state(), 0, set()
+    state = first
     for button in ("right", "right", "down", "left", "down", "right") * 2:
+        real = state["realPointer"]
         friend.tap(button)
         state = friend.state()
         places.add(tuple(state["gamePointer"]))
         spot_on_screen = [state["window"][i] + state["gamePointer"][i] for i in (0, 1)]
-        hits += all(abs(spot_on_screen[i] - state["realPointer"][i]) < 45 for i in (0, 1))
+        # it has to move there too, because somebody's mouse may just rest at that place
+        hits += state["realPointer"] != real and all(abs(spot_on_screen[i] - state["realPointer"][i]) < 45 for i in (0, 1))
     asked = state["pointerMoves"] - first["pointerMoves"]
     friend.picture("friend-menu")
     friend.tap("b")
@@ -701,6 +707,9 @@ def check_touch(phone, host, friend):
     phone.tap("[data-id=menu]", 0.1)
     friend.wait("the menu", lambda s: s["menu"] == "GameMenu", 5)
     check("in a menu, they make room", soon(lambda: not sticks(), 3))
+    shown = phone.run("[...document.querySelectorAll('.touch .button:not(.small)')].filter(button => button.offsetWidth).map(button => button.dataset.id)")
+    beside = phone.run("[...document.querySelectorAll('.touch .button:not(.small)')].filter(button => button.offsetWidth).every(button => button.getBoundingClientRect().left >= document.querySelector('.video-stream').getBoundingClientRect().right - 1)")
+    check("OK and Back stay, next to the picture", sorted(shown) == ["do", "menu"] and beside, (shown, beside))
     phone.picture(RUN / "pictures" / "touch-menu.png")
     now = look()
     slot = next(i for i, item in enumerate(now["bag"]) if item == "Wood 10")
@@ -729,6 +738,24 @@ def check_touch(phone, host, friend):
     phone.tap("[data-id=menu]", 0.1)
     friend.wait("no menu", lambda s: s["menu"] is None, 5)
     check("back outside, the sticks return", soon(sticks, 3))
+
+    # a new farmer needs a name, and a phone has no keyboard for the game
+    friend.ask("farmer screen")
+    soon(lambda: not sticks(), 3)
+    finger(look()["nameBox"])
+    check("a tap on the box for the name opens the game's keyboard", soon(lambda: friend.state()["typing"], 3))
+    phone.picture(RUN / "pictures" / "touch-name.png")
+    before, letters = look()["name"], look()["letters"]
+    for letter in ("a", "b"):
+        finger(letters[letter])
+    check("tapping its letters writes the name", look()["name"] == before + "ab", (before, look()["name"]))
+    finger(look()["keyboardOk"])
+    check("and its OK closes it", soon(lambda: not friend.state()["typing"], 3) and look()["name"] == before + "ab")
+    finger((0.02, 0.5))
+    check("a tap next to the box doesn't open it", not friend.state()["typing"])
+    friend.ask("close menu")
+    friend.wait("no menu", lambda s: s["menu"] is None, 5)
+    soon(sticks, 3)
 
     now = look()
     other = 3 if now["tool"] != 3 else 5
@@ -823,7 +850,8 @@ def test_phone():
             phone.down(1, 120, 260)
             phone.move(1, 170, 260)
             time.sleep(0.2)
-            arrived = not friend.state()["padSays"].startswith("0.0 0.0")
+            says = friend.state()["padSays"]  # nothing at all before the first controller is there
+            arrived = bool(says) and not says.startswith("0.0 0.0")
             phone.up(1)
             return arrived
 
@@ -977,6 +1005,12 @@ def windows_of(process):
     return found
 
 
+def on_screen(process):
+    """The buttons that a person sees in FarmLink's window right now."""
+    window = windows_of(process).get("FarmLink (test)")
+    return {name for name, button in window.buttons.items() if ctypes.WinDLL("user32").IsWindowVisible(ctypes.c_void_p(button))} if window else set()
+
+
 def click(button):
     ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(button), 0xF5, None, None)  # BM_CLICK
 
@@ -1057,6 +1091,7 @@ def test_outside():
     app, switch = home / "FarmLink.exe", home / "friends-from-outside.txt"
     shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
     (home / "game-stays-closed.txt").touch()
+    (place / "StardewModdingAPI.exe").touch()  # makes the folder look like the game's, because FarmLink only speaks of friends once everything is ready
     listed = [{"device_id": f"{{screen-{n}}}", "display_name": f"DISPLAY{n}", "info": {"primary": n == 1}} for n in (1, 2)]
     (config / "sunshine.log").write_text("[time]: Info: Currently available display devices:\n" + json.dumps(listed, indent=2) + "\n[time]: Info: more\n")
     subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90)
@@ -1180,9 +1215,11 @@ def test_outside():
         check("nonsense from there is ignored, and too much of it hangs up", touch_line(cookie, said(b"quit"), said(b"t 9999 1"), said(b"x" * 100)) == ("101", True) and touch_line(cookie, b"\x81\xfe\xff\xff\0\0\0\0") == ("101", False))
 
         everything = lambda: windows_of(process)
+        click(everything()["FarmLink (test)"].buttons["More"])
         check("the address is hidden", soon(lambda: "Show" in everything()["FarmLink (test)"].buttons) and not is_hidden_from_pictures(window))
         click(everything()["FarmLink (test)"].buttons["Show"])
         check("while it shows, screenshots and streams don't get the window", soon(lambda: is_hidden_from_pictures(window), 5))
+        click(everything()["FarmLink (test)"].buttons["Back"])
         click(everything()["FarmLink (test)"].buttons["Show code"])
         code = soon(lambda: everything().get("Play on a phone"))
         check("they never get the window with the phone's code", soon(lambda: is_hidden_from_pictures(code.id), 5))
@@ -1327,6 +1364,12 @@ def test_app():
     first = subprocess.Popen(command)
     window = app_window(first)
     check("the app opens", first.poll() is None)
+    always = {"Help", "Play", "More"}
+    check("before the setup is done, it only shows the next step", soon(lambda: on_screen(first) == always | {"Open the page"}, 5), on_screen(first))
+    (config / "sunshine_state.json").write_text('{"username": "tester", "password": "x", "salt": "x", "root": {"named_devices": [{"name": "farmlink"}]}}')
+    check("then the ways to join come by themselves, and a phone doesn't count as an Xbox", soon(lambda: on_screen(first) == always | {"Type the PIN", "Get it", "Turn on"}, 8), on_screen(first))
+    click(windows_of(first)["FarmLink (test)"].buttons["More"])
+    check("the rest is behind \"More\"", soon(lambda: on_screen(first) >= {"Website", "Show", "Stream page", "Set up again", "Remove", "Back"} and "Type the PIN" not in on_screen(first), 5), on_screen(first))
     check("a second click shows the same window", subprocess.run(command, timeout=15).returncode == 0 and first.poll() is None)
     time.sleep(5)
     check("without the tick, the game stays closed", started.exists())
@@ -1623,7 +1666,8 @@ def test_remove():
     soon(lambda: (config / "FarmLink (Farm Link).lnk").exists() and windows_list())
     entry = windows_list() or {}
     check("Windows' list of apps knows how to remove it", entry.get("UninstallString") == f'"{app}" uninstall', entry.get("DisplayVersion"))
-    click(soon(lambda: windows_of(process).get("FarmLink (test)")).buttons["Add to desktop"])
+    click(soon(lambda: windows_of(process).get("FarmLink (test)")).buttons["More"])
+    click(soon(lambda: windows_of(process)["FarmLink (test)"].buttons.get("Add to desktop")))
     check("there is an icon on the desktop", soon(lambda: (config / "FarmLink.lnk").exists()))
     click(windows_of(process)["FarmLink (test)"].buttons["Remove"])
     asked = soon(lambda: windows_of(process).get("Remove FarmLink"))

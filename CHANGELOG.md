@@ -3,6 +3,17 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+### Changed
+- FarmLink's window has more room and shows one thing at a time: the next step of the setup in plain words, with one button. When a step is done, the next one comes by itself. After the setup, it asks how your friend plays: on an Xbox, on a phone, or in another house.
+- It leads you to SMAPI, Sunshine and ViGEmBus one after the other and says which file to take.
+- What you rarely need is behind "More": this PC's address, the stream page, "Set up again", the desktop icon, "Remove", and the tick for opening the game.
+- The windows for phones and invites have shorter directions. The website's directions are short single steps in larger, plain letters.
+### Fixed
+- The friend's game could ignore every button, on the Xbox and on a phone, after its window had lost the focus on your PC. It now goes on listening.
+- On a phone, a tap on a text box, such as the name of a new farmer, opens the game's keyboard on the screen. Before, nothing could be typed.
+- "OK" and "Back" stay on the phone's screen in menus, next to the picture where there is room. Before, nearly all buttons disappeared there, also on the screen where a new farmer is made.
+
 ## [0.9.0] - 2026-12-24
 ### Added
 - On a phone, your friend can touch things directly: tap in menus, on the toolbar and on things next to the farmer, hold to drag, swipe to scroll, and tap with a second finger to take just one of a stack. In menus the joystick and most buttons make room. The PC's own mouse never moves.

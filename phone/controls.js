@@ -92,7 +92,7 @@
     try { line = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/touch`); } catch { return; }
     line.onmessage = ({ data }) => {
       if (data === onScreen) return;
-      for (const stop of [...releases]) if (stop.element.dataset.id !== "menu") stop(); // the menu button stays, so a press at this moment still counts
+      for (const stop of [...releases]) if (!["menu", "do"].includes(stop.element.dataset.id)) stop(); // these two stay, so a press at this moment still counts
       onScreen = data;
       layer.classList.toggle("menu", data !== "0");
     };

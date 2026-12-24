@@ -118,6 +118,8 @@ internal static class TouchInput
             case 'u':
                 Move(x, y);
                 Steps.Enqueue(() => Left = ButtonState.Released);
+                Steps.Enqueue(Nothing);
+                Steps.Enqueue(OpenKeyboard);
                 return;
             case 'c':
                 Steps.Enqueue(LeaveEdge);
@@ -134,6 +136,7 @@ internal static class TouchInput
         else if (screen > 0 || Game1.eventUp || IsOnScreenButton(x, y))
         {
             Click(right: false);
+            Steps.Enqueue(OpenKeyboard);
             if (screen == 2)
                 Steps.Enqueue(LeaveEdge);
             else if (screen == 0)
@@ -154,6 +157,14 @@ internal static class TouchInput
         Steps.Enqueue(() => (Left, Right) = right ? (Left, ButtonState.Pressed) : (ButtonState.Pressed, Right));
         Steps.Enqueue(() => (Left, Right) = right ? (Left, ButtonState.Released) : (ButtonState.Released, Right));
         Steps.Enqueue(() => { });
+    }
+
+    /// <summary>A text box that was tapped would wait for a real keyboard. The game has one on the screen, but opens it only for controllers.</summary>
+    private static void OpenKeyboard()
+    {
+        if (Game1.textEntry == null && Game1.keyboardDispatcher?.Subscriber is TextBox { Selected: true } box
+            && new Microsoft.Xna.Framework.Rectangle(box.X, box.Y, box.Width, box.Height).Contains(Game1.getMouseX(ui_scale: true), Game1.getMouseY(ui_scale: true)))
+            Game1.showTextEntry(box);
     }
 
     private static void Move(float x, float y)

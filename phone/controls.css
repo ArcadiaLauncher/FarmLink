@@ -14,9 +14,10 @@ html, body { background: #000; touch-action: none; overscroll-behavior: none; }
 .picture-left .video-stream { left: env(safe-area-inset-left, 0px) !important; transform: translate(0, -50%) !important; width: auto !important; height: min(100dvh, 56.25vw) !important; aspect-ratio: 16 / 9; }
 
 .finger { position: absolute; inset: 0; touch-action: none; }
-/* in a menu, fingers belong to the picture. Only the way back and the small buttons stay */
-.menu .area, .menu .stick, .menu .button:not(.small, [data-id=menu]), .menu [data-id=journal], .menu [data-id=rows] { display: none; }
-.menu:not(.moving) .button[data-id=menu] { --x: 10 !important; --y: 11 !important; }
+/* in a menu, fingers belong to the picture. OK, the way back and the small buttons stay, next to the picture where the phone is wide enough */
+.menu .area, .menu .stick, .menu .button:not(.small, [data-id=menu], [data-id=do]), .menu [data-id=journal], .menu [data-id=rows] { display: none; }
+.menu:not(.moving) .button[data-id=menu] { --x: 12 !important; --y: 11 !important; }
+.menu:not(.moving) .button[data-id=do] { --x: 12 !important; --y: 32 !important; --d: 16 !important; }
 
 .area { position: absolute; top: 14%; bottom: 0; touch-action: none; }
 .walk-area { left: 0; width: 45%; }

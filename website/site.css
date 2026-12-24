@@ -6,6 +6,7 @@
   --p: 3px;
   --ink: #3b1a2c; --bark: #6b2d10; --link: #7a1f3d; --light: #fff3d6;
   --letters: "FarmLink Pixel", "Trebuchet MS", sans-serif;
+  --reading: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; /* everything longer than a line */
   color-scheme: light;
 }
 .plain { --letters: "Segoe UI", system-ui, sans-serif; }
@@ -143,12 +144,26 @@ main, footer { position: relative; background: var(--earth) var(--soil) 50% 0 / 
 .book .panel { position: relative; }
 .js .book .panel:not(.open) { display: none; }
 
+.panel > p, .steps, .slots li > span:last-child, details > :not(summary) { font-family: var(--reading); font-size: 19px; line-height: 30px; }
 .steps { list-style: none; padding: 0; counter-reset: step; }
-.steps > li { counter-increment: step; position: relative; padding: 16px 0 16px 66px; border-top: 3px solid #d68f54; box-shadow: inset 0 3px #ffe0a0; }
-.steps > li::before { content: counter(step); position: absolute; left: 0; top: 20px; width: 48px; height: 48px; display: grid; place-items: center; font-weight: 700; font-size: 30px; border: 3px solid; border-image: url(/img/slot.png) 1 fill / 3px; }
-.steps p, .steps ul, .steps table { margin-top: 8px; }
-.steps ul { padding-left: 24px; }
-.steps ul li::marker { content: "• "; }
+.steps > li { counter-increment: step; position: relative; padding: 18px 24px 22px 90px; background: var(--light); border: 3px solid #b14e05; box-shadow: inset 0 0 0 3px #ffe0a0; }
+.steps > li + li { margin-top: 18px; }
+.steps > li::before { content: counter(step); position: absolute; left: 21px; top: 18px; width: 48px; height: 48px; display: grid; place-items: center; font: 700 30px var(--letters); border: 3px solid; border-image: url(/img/slot.png) 1 fill / 3px; }
+.steps h3 { font: 700 30px/48px var(--letters); }
+.steps h4 { margin: 0; font: 700 20px/30px var(--letters); color: var(--bark); }
+.steps > li > * + * { margin-top: 12px; }
+.steps > li > h3 { margin-top: 0; }
+.do { list-style: none; padding: 0; counter-reset: do; }
+.do > li { counter-increment: do; position: relative; padding-left: 30px; }
+.do > li + li { margin-top: 10px; }
+.do > li::before { content: counter(do, lower-alpha) "."; position: absolute; left: 0; font-weight: 700; color: #a3121f; }
+.key { display: inline-block; font: 700 20px/24px var(--letters); padding: 1px 9px 3px; background: #ffc576; border: 2px solid #5b2b2a; box-shadow: inset 0 0 0 2px #fa9305; }
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ways > div { padding: 12px 16px 16px; background: #ffe0a0; }
+.ways .do { margin-top: 6px; }
+.steps details { border: 0; box-shadow: none; }
+.steps summary { padding: 0; font: 700 20px/30px var(--letters); color: var(--link); }
+.steps details p { padding: 6px 0 0 26px; }
 .path { font-weight: 700; color: var(--bark); overflow-wrap: anywhere; }
 table { border-collapse: collapse; }
 th, td { text-align: left; font-weight: 400; padding: 4px 24px 4px 0; border-bottom: 3px solid #d68f54; }
@@ -170,7 +185,7 @@ h2 small { float: right; font-size: 20px; color: #6b2d10; }
 
 /* a step can be ticked off, like a quest */
 .js .steps > li::before { display: none; }
-.tick { position: absolute; left: 0; top: 20px; width: 48px; height: 48px; padding: 0; font: 700 30px/40px var(--letters); color: var(--ink); cursor: pointer; border: 3px solid; border-image: url(/img/slot.png) 1 fill / 3px; background: none; image-rendering: pixelated; }
+.tick { position: absolute; left: 21px; top: 18px; width: 48px; height: 48px; padding: 0; font: 700 30px/40px var(--letters); color: var(--ink); cursor: pointer; border: 3px solid; border-image: url(/img/slot.png) 1 fill / 3px; background: none; image-rendering: pixelated; }
 .tick:hover { box-shadow: 0 0 0 3px #d92b2b; }
 .tick[aria-pressed="true"] { font-size: 0; background: url(/img/tick.png) center / 36px no-repeat; border-image: none; border-color: #853605; background-color: #dff59a; }
 
@@ -189,7 +204,7 @@ button.plate:hover { box-shadow: 0 0 0 3px #fff3b8; }
 
 .toolbar { position: fixed; z-index: 3; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; border: 12px solid; border-image: url(/img/sign.png) 4 fill / 12px; image-rendering: pixelated; }
 .js .toolbar { transition: translate .3s steps(6), visibility .3s; }
-.js:not(.scrolled) .toolbar:not(:focus-within) { translate: 0 120px; visibility: hidden; }
+:is(.js:not(.scrolled), .reading) .toolbar:not(:focus-within) { translate: 0 120px; visibility: hidden; }
 .toolbar a { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 78px; height: 72px; line-height: 24px; color: var(--ink); text-decoration: none; border: 3px solid; border-image: url(/img/tool.png) 2 fill / 6px; }
 .toolbar img { width: 36px; height: auto; margin-bottom: 2px; }
 .toolbar a:hover, .toolbar a.here { box-shadow: inset 0 0 0 4px #e0212c; }
@@ -219,7 +234,7 @@ button.plate:hover { box-shadow: 0 0 0 3px #fff3b8; }
   .toolbar { left: 4px; right: 4px; bottom: 4px; transform: none; border-width: 6px; border-image-width: 6px; }
   .toolbar a { flex: 1; width: auto; height: 62px; }
   h2 small { float: none; display: block; line-height: 26px; }
-  .tick { top: 16px; width: 40px; height: 40px; font-size: 20px; line-height: 34px; }
+  .tick { left: 12px; top: 14px; width: 40px; height: 40px; font-size: 20px; line-height: 34px; }
   .slots { grid-template-columns: 1fr; }
   .slots li { display: grid; grid-template-columns: 90px 1fr; column-gap: 14px; text-align: left; align-items: start; justify-items: start; }
   .slots .slot { grid-row: span 2; margin: 0; }
@@ -227,9 +242,10 @@ button.plate:hover { box-shadow: 0 0 0 3px #fff3b8; }
   main, footer { padding-left: 8px; padding-right: 8px; }
   .tabs { padding: 0 4px; gap: 2px; }
   .tabs a { flex: 1; flex-direction: column; gap: 2px; text-align: center; line-height: 24px; padding: 0 0 6px; }
-  .steps > li { padding-left: 0; }
-  .steps > li::before { top: 16px; width: 40px; height: 40px; font-size: 20px; }
-  .steps > li > h3 { padding-left: 52px; min-height: 40px; display: flex; align-items: center; }
+  .steps > li { padding: 14px 14px 18px; }
+  .steps > li::before { left: 12px; top: 14px; width: 40px; height: 40px; font-size: 20px; }
+  .steps > li > h3 { padding-left: 52px; min-height: 40px; display: flex; align-items: center; font-size: 20px; line-height: 26px; }
+  .ways { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
