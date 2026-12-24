@@ -1,7 +1,7 @@
 {
   "Name": "FarmLink test driver",
   "Author": "FarmLink",
-  "Version": "0.8.0",
+  "Version": "0.9.0",
   "Description": "Lets tools/test.py control a copy of the game. Only for testing; never put it in the game's own Mods folder.",
   "UniqueID": "FarmLink.TestDriver",
   "EntryDll": "FarmLink.TestDriver.dll",

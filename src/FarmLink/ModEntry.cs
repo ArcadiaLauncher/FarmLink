@@ -65,13 +65,20 @@ internal sealed class ModEntry : Mod
         PrivateInput.Apply(harmony);
         PadFilter.Apply(harmony, Role.Friend, config.StreamControllerIds, this.Monitor);
         FreshInput.Apply(harmony);
+        TouchInput.Listen(TouchInput.PipeName + (options.DataFolder != null ? ".test" : "")); // the tests use a data folder of their own
 
         FriendWindow.Prepare(display, options.Windowed);
         helper.Events.GameLoop.GameLaunched += (_, _) =>
         {
             FriendWindow.NeverTakeFocus();
-            if (config.FriendSoundOutput != "")
-                this.UseSoundOutput(config.FriendSoundOutput);
+            if (config.FriendSoundOutput == "" || !this.UseSoundOutput(config.FriendSoundOutput))
+                return;
+            // Outputs come and go while a headset or a screen is switched on and off. The friend must go on hearing this copy, and the host must not start to.
+            helper.Events.GameLoop.OneSecondUpdateTicked += (_, _) =>
+            {
+                if (!SoundOutput.IsOn(config.FriendSoundOutput) && SoundOutput.Use(config.FriendSoundOutput) is { } name)
+                    this.Monitor.Log($"The sound had left its output and is back on {name}.", LogLevel.Debug);
+            };
         };
         helper.Events.GameLoop.UpdateTicked += (_, _) => FriendSettings.Enforce();
         helper.Events.GameLoop.OneSecondUpdateTicked += (_, _) => FriendWindow.StayInFront();
@@ -84,11 +91,13 @@ internal sealed class ModEntry : Mod
             this.Monitor.Log("Windows may slow this copy down while its window is covered.", LogLevel.Warn);
     }
 
-    private void UseSoundOutput(string partOfName)
+    private bool UseSoundOutput(string partOfName)
     {
-        if (SoundOutput.Use(partOfName) is { } name)
+        string? name = SoundOutput.Use(partOfName);
+        if (name != null)
             this.Monitor.Log($"Sound goes to {name}.", LogLevel.Info);
         else
             this.Monitor.Log($"No sound output has '{partOfName}' in its name. Choose one of:\n  {string.Join("\n  ", SoundOutput.List())}", LogLevel.Warn);
+        return name != null;
     }
 }

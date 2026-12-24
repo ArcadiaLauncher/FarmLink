@@ -3,6 +3,15 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+### Added
+- On a phone, your friend can touch things directly: tap in menus, on the toolbar and on things next to the farmer, hold to drag, swipe to scroll, and tap with a second finger to take just one of a stack. In menus the joystick and most buttons make room. The PC's own mouse never moves.
+- A button for the full screen on the phone. On an iPhone it explains how to get there, because Safari has no full screen for games.
+### Fixed
+- The sound of your friend's game goes back to its own output when that was switched off or changed during the game. Your friend hears it again, and you never do.
+- FarmLink on an iPhone's Home Screen could say that you need an invite, if it was added after playing.
+- Connecting a phone often ended at once with "The number didn't fit, or nobody typed it in time". That happened when the page was opened twice, for example by the camera app and then by the browser. It now shows the same number again. If the PC still waits for an older number, the page says so and gets a new one by itself.
+
 ## [0.8.0] - 2026-12-23
 ### Added
 - FarmLink updates itself. It looks for a new version when it opens and every 10 minutes after that, and never changes while somebody is playing. Older versions need one last download by hand.

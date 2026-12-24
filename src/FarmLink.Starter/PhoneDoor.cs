@@ -157,6 +157,14 @@ internal static class PhoneDoor
             await Say(outside, "403 Forbidden", "You need an invite. Ask your friend for the link, or point the camera at the code in FarmLink.");
             return;
         }
+        if (path == TouchLine.Path)
+        {
+            if (first[0] == "GET" && Value("Upgrade").Equals("websocket", StringComparison.OrdinalIgnoreCase) && Value("Sec-WebSocket-Key") is { Length: 24 } proof && have == end)
+                await TouchLine.Serve(outside, proof);
+            else
+                await Say(outside, "404 Not Found", "This page doesn't exist.");
+            return;
+        }
         bool isApi = path.StartsWith("/api", StringComparison.OrdinalIgnoreCase);
         if (path.Contains("%") || path.Contains("//") || path.Contains("..") || path.Contains("\\") || path.StartsWith("/admin", StringComparison.OrdinalIgnoreCase)
             || (isApi && !Allowed.Contains($"{first[0]} {path}") && !Regex.IsMatch(path, "^/api/host/stream/webrtc(/[0-9A-Za-z-]+)?$")))
@@ -200,6 +208,20 @@ internal static class PhoneDoor
             if (!Regex.IsMatch(line, "^(X-FarmLink-.*|Cookie|Authorization|Keep-Alive|Proxy-.*" + (isUpgrade ? "" : "|Connection|Upgrade") + "):", RegexOptions.IgnoreCase))
                 head.Append(line + Line);
         head.Append($"{SecretLine}: {Friend}{Line}{(isUpgrade ? "" : "Connection: close" + Line)}{Line}");
+
+        if (path == "/api/pair")
+        {
+            while (have < end + length && have < start.Length)
+            {
+                int count = await outside.ReadAsync(start, have, start.Length - have);
+                if (count == 0)
+                    return;
+                have += count;
+            }
+            if (have == end + length)
+                await Pairing.Follow(outside, [.. Encoding.GetEncoding(28591).GetBytes(head.ToString()), .. start.Skip(end).Take(length)], inner);
+            return;
+        }
 
         using TcpClient server = new() { NoDelay = true };
         await server.ConnectAsync(IPAddress.Loopback, inner);

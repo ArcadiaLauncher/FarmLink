@@ -6,6 +6,12 @@ const parts = ["wait", "pair", "ready", "problem"];
 const isAtHome = location.protocol === "http:"; // the link for everywhere else is an https one
 const show = (id) => { for (const part of parts) $(part).hidden = part !== id; };
 
+// An iPhone saves the address it sees on its Home Screen and forgets the cookie there, so the address always has to be the whole invite.
+try {
+  if (location.pathname.startsWith("/j/")) localStorage.setItem("farmlink-door", location.pathname);
+  else if (localStorage.getItem("farmlink-door")) history.replaceState(null, "", localStorage.getItem("farmlink-door"));
+} catch { /* private window */ }
+
 const month = new Date().getMonth();
 const season = ["winter", "spring", "summer", "fall"][Math.floor((month + 1) % 12 / 3)];
 document.body.style.setProperty("--farm", `url(farmlink/farm-${season}.png)`);
@@ -39,17 +45,32 @@ async function* lines(answer) {
   }
 }
 
+const pause = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+/** Sunshine keeps a number for 5 minutes and refuses new ones in that time. FarmLink shows the same number again after a reload, but it can't after a restart. */
 async function pair(id) {
-  show("pair");
-  for await (const news of lines(await ask("/pair", { method: "POST", json: { host_id: id } }))) {
-    if (news.Pin) $("pin").textContent = news.Pin;
-    else if (news.Paired) return;
-    else throw new Problem("The number didn't fit, or nobody typed it in time.");
+  for (const end = Date.now() + 330_000; Date.now() < end; await pause(4)) {
+    const begun = Date.now();
+    let number;
+    try {
+      for await (const news of lines(await ask("/pair", { method: "POST", json: { host_id: id } }))) {
+        if (news.Pin) number = setTimeout(() => { $("pin").textContent = news.Pin; show("pair"); }, 800); // a refusal comes sooner
+        else if (news.Paired) return;
+        else if (Date.now() - begun > 5000) throw new Problem("The number didn't fit, or nobody typed it in time.");
+      }
+    } catch (error) {
+      if (error instanceof Problem) throw error; // anything else is a phone that slept, so go on
+    } finally { clearTimeout(number); }
+    $("note").textContent = "The PC is still waiting for an older number. You get a new one here by itself, in 5 minutes at the latest. Please leave this page open.";
+    show("wait");
+    const { host } = await (await ask(`/host?host_id=${id}`)).json();
+    if (host.paired === "Paired") return;
   }
-  throw new Problem("The connection broke off.");
+  throw new Problem("The PC is still waiting for an older number. Restart the PC, then try again.");
 }
 
 async function begin() {
+  $("note").textContent = "One moment...";
   show("wait");
   try {
     await ask("/authenticate");

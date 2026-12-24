@@ -59,6 +59,9 @@ internal static class PadFilter
         return MySlots.Count > 0 ? MySlots[0] : -1;
     }
 
+    /// <summary>All controllers that this copy knows, for the tests: the engine's slot, and whether somebody uses it right now.</summary>
+    internal static string Describe() => string.Join(", ", Gamepads.Keys.Cast<int>().Select(slot => $"{slot}{(MySlots.FirstOrDefault(-1) == slot ? "*" : "")}={(Sdl.IsUsed(DeviceOf(Gamepads[slot]!)) ? "used" : "still")}"));
+
     private static void FindMySlots()
     {
         Outdated = false;

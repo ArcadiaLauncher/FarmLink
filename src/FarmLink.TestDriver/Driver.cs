@@ -234,10 +234,43 @@ internal sealed class Driver : Mod
             case "patch on": this.Repatch(text); break;
             case "sound to": command.Answer.SetResult(SoundOutput.Use(text)); return;
             case "rumble": Rumble.rumble(0.8f, 300f); break;
+            case "things to touch": command.Answer.SetResult(ThingsToTouch()); return;
+            case "give": Game1.player.addItemToInventory(ItemRegistry.Create(text, (int)input["amount"]!)); break;
+            case "chest": // next to the farmer
+                Vector2 tile = Game1.player.Tile + new Vector2(1, 0);
+                Game1.currentLocation.objects[tile] = new StardewValley.Objects.Chest(playerChest: true, tile);
+                break;
             case "money": Game1.player.Money = (int)input["amount"]!; break;
             default: throw new ArgumentException("Unknown command.");
         }
         command.Answer.SetResult(true);
+    }
+
+    /// <summary>Where things are in the game's window, from 0 to 1, and what fingers have done with them.</summary>
+    private static JsonObject ThingsToTouch()
+    {
+        Rectangle window = Game1.game1.Window.ClientBounds;
+        JsonArray Place(float x, float y, float scale) => new(x * scale / window.Width, y * scale / window.Height);
+        JsonArray Middle(Rectangle part) => Place(part.Center.X, part.Center.Y, Game1.options.uiScale);
+        JsonArray Middles(IEnumerable<ClickableComponent> parts) => new(parts.Select(part => (JsonNode)Middle(part.bounds)).ToArray());
+        GameMenu? menu = Game1.activeClickableMenu as GameMenu;
+        IClickableMenu? page = menu?.GetCurrentPage();
+        Vector2 chest = Game1.GlobalToLocal(Game1.viewport, (Game1.player.Tile + new Vector2(1, 0)) * 64 + new Vector2(32, 32)), far = chest + new Vector2(-32, 128);
+        return new JsonObject
+        {
+            ["tabs"] = menu == null ? null : Middles(menu.tabs),
+            ["tab"] = menu?.currentTab,
+            ["slots"] = page is InventoryPage bag ? Middles(bag.inventory.inventory) : null,
+            ["bag"] = new JsonArray(Game1.player.Items.Select(item => (JsonNode?)(item == null ? null : $"{item.Name} {item.Stack}")).ToArray()),
+            ["held"] = Game1.player.CursorSlotItem is { } held ? $"{held.Name} {held.Stack}" : null,
+            ["scrolled"] = (page as OptionsPage)?.currentItemIndex,
+            ["scrollBar"] = page is OptionsPage ? Middle(((ClickableTextureComponent)AccessTools.Field(typeof(OptionsPage), "scrollBar").GetValue(page)!).bounds) : null,
+            ["toolbar"] = Game1.onScreenMenus.OfType<Toolbar>().FirstOrDefault() is { } bar ? Middles(bar.buttons) : null,
+            ["tool"] = Game1.player.CurrentToolIndex,
+            ["chest"] = Place(chest.X, chest.Y, Game1.options.zoomLevel),
+            ["floor"] = Place(far.X, far.Y, Game1.options.zoomLevel),
+            ["pointerShown"] = Game1.wasMouseVisibleThisFrame,
+        };
     }
 
     private JsonObject State()
@@ -271,6 +304,8 @@ internal sealed class Driver : Mod
             ["time"] = Game1.timeOfDay,
             ["farm"] = Context.IsWorldReady ? Game1.player!.farmName.Value : null,
             ["pads"] = Enumerable.Range(0, 4).Count(slot => GamePad.GetState(slot).IsConnected),
+            ["padSays"] = string.Join(" | ", Enumerable.Range(0, 4).Select(GamePad.GetState).Where(pad => pad.IsConnected).Select(pad => $"{pad.ThumbSticks.Left.X:0.0} {pad.ThumbSticks.Left.Y:0.0} {pad.Buttons}")),
+            ["everyPad"] = PadFilter.Describe(),
             ["plugged"] = new JsonArray(this.pads.Keys.Select(name => (JsonNode)name!).ToArray()),
             ["rumbles"] = this.pads.Values.Sum(pad => pad.Rumbles),
             ["gamepadMode"] = Game1.options?.gamepadMode.ToString(),

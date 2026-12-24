@@ -125,6 +125,21 @@ kkkggkkkggkkk
 ..kkkgggkkk..
 ....kkkkk....
 """, {"k": PLUM, "g": "#c6cdd6"}),
+    "full": ("""
+kkkkkk...kkkkkk
+kyyyyk...kyyyyk
+kyykkk...kkkyyk
+kykk.......kkyk
+kyk.........kyk
+kkk.........kkk
+...............
+kkk.........kkk
+kyk.........kyk
+kykk.......kkyk
+kyykkk...kkkyyk
+kyyyyk...kyyyyk
+kkkkkk...kkkkkk
+""", {"k": PLUM, "y": "#ffe9b0"}),
     "turn": ("""
 ..kkkkkkk.......
 ..kccccck.......

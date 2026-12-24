@@ -6,7 +6,8 @@
   const KEYS = { b: 0, a: 1, y: 2, x: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9 };
   const REAL = [1, 0, 3, 2]; // a real controller's first four buttons, in the same order
   const SHORTEST = 70; // milliseconds: the game looks 60 times a second, and a quick tap must not fall in between
-  const DEFAULTS = { size: 100, see: 15, buzz: true, left: true, places: {} };
+  const DEFAULTS = { size: 100, see: 15, buzz: true, left: true, whole: true, places: {} };
+  const canFill = Boolean(document.documentElement.requestFullscreen), isIPhone = /iPhone|iPod/.test(navigator.userAgent); // an iPhone only lets videos fill the screen
 
   // x and y are the middle of a button, counted from the bottom right corner in hundredths of the screen's height
   const BUTTONS = [
@@ -21,6 +22,7 @@
     { id: "gear", label: "Settings of these buttons", x: 8 },
     { id: "journal", key: "back", label: "Journal", x: 21 },
     { id: "rows", key: "rb", label: "Next row of items", x: 34 },
+    ...(canFill || (isIPhone && !navigator.standalone) ? [{ id: "full", label: "Full screen", x: 47 }] : []),
   ];
 
   const load = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("farmlink-touch")) }; } catch { return { ...DEFAULTS }; } };
@@ -81,6 +83,76 @@
     send();
   }
 
+  /* ---------- fingers on the picture: the friend's game gets the place itself, as if a mouse was there */
+
+  const TAP = 250, HOLD = 180, FAR = 0.03, NOTCH = 0.07; // milliseconds, and parts of the screen's height
+  let line = null, onScreen = "0", pointed = 0;
+
+  function connect() {
+    try { line = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/touch`); } catch { return; }
+    line.onmessage = ({ data }) => {
+      if (data === onScreen) return;
+      for (const stop of [...releases]) if (stop.element.dataset.id !== "menu") stop(); // the menu button stays, so a press at this moment still counts
+      onScreen = data;
+      layer.classList.toggle("menu", data !== "0");
+    };
+    line.onclose = () => { line.onmessage?.({ data: "0" }); setTimeout(connect, 2000); };
+  }
+  function tell(kind, x, y) { if (line?.readyState === 1) line.send(`${kind} ${x.toFixed(4)} ${y.toFixed(4)}`); }
+
+  /** Where in the picture this is, from 0 to 1, or nothing next to it. */
+  function spotOf(event) {
+    const video = document.querySelector(".video-stream"), box = video?.getBoundingClientRect();
+    if (!box?.width || !video.videoWidth) return null;
+    const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight), wide = video.videoWidth * scale, high = video.videoHeight * scale;
+    const x = (event.clientX - box.left - (box.width - wide) / 2) / wide, y = (event.clientY - box.top - (box.height - high) / 2) / high;
+    return x < -0.02 || x > 1.02 || y < -0.02 || y > 1.02 ? null : [limit(x, 0, 1), limit(y, 0, 1)];
+  }
+
+  /** Tap to click. Hold to drag, swipe up or down to scroll, and tap with a second finger for a right click. */
+  function addFinger(area) {
+    let from = null, does = "", since = 0, waiting = 0, last = null, scrolled = 0;
+    const grab = () => { does = "drag"; tell("d", ...from.spot); };
+    hold(area, (event) => {
+      const spot = spotOf(event);
+      does = spot ? "" : "nothing";
+      from = { x: event.clientX, y: event.clientY, spot, finger: event.pointerId };
+      last = spot; since = performance.now(); scrolled = event.clientY;
+      if (!spot || onScreen === "0") return;
+      tell("m", ...spot);
+      if (onScreen === "1") waiting = setTimeout(grab, HOLD);
+    }, (event) => {
+      if (does === "nothing") return;
+      last = spotOf(event) ?? last;
+      const x = event.clientX - from.x, y = event.clientY - from.y;
+      if (!does && Math.hypot(x, y) > FAR * innerHeight) {
+        clearTimeout(waiting);
+        if (onScreen === "1" && Math.abs(y) > 1.2 * Math.abs(x)) does = "scroll";
+        else if (onScreen === "1") grab();
+        else does = onScreen === "2" ? "map" : "nothing";
+      }
+      if (does === "scroll")
+        for (let step; Math.abs(step = event.clientY - scrolled) > NOTCH * innerHeight;) {
+          tell("w", Math.sign(step), 0);
+          scrolled += Math.sign(step) * NOTCH * innerHeight;
+        }
+      if ((does === "drag" || does === "map") && performance.now() - pointed > 12) { pointed = performance.now(); tell("m", ...last); }
+    }, (event) => {
+      clearTimeout(waiting);
+      if (does === "drag") tell("u", ...last);
+      else if (does === "map") { tell("m", ...last); tell("c", ...last); }
+      else if (!does && event?.type === "pointerup" && (onScreen !== "0" || performance.now() - since < TAP)) { buzz(8); tell("t", ...from.spot); }
+      from = null;
+    });
+    area.addEventListener("pointerdown", (event) => {
+      if (!from || event.pointerId === from.finger || does || onScreen !== "1") return;
+      clearTimeout(waiting);
+      does = "nothing";
+      buzz(8);
+      tell("r", ...from.spot);
+    });
+  }
+
   /* ---------- fingers */
 
   const releases = new Set();
@@ -92,6 +164,7 @@
       releases.delete(stop);
       end(event);
     };
+    stop.element = element;
     element.addEventListener("pointerdown", (event) => {
       if (finger !== null || event.button > 0) return;
       finger = event.pointerId;
@@ -116,7 +189,7 @@
   function addStick(name, axis, area) {
     const base = make("div", `stick ${name}`, area);
     make("div", "knob", base);
-    let from = null;
+    let from = null, began = null;
     const reach = () => base.offsetWidth * 0.36;
     const place = (x, y) => { base.style.left = `${x}px`; base.style.top = `${y}px`; };
     const update = (event) => {
@@ -137,13 +210,19 @@
       send();
     };
     hold(area, (event) => {
+      began = { x: event.clientX, y: event.clientY, far: false, since: performance.now() };
       const half = base.offsetWidth / 2;
       from = { x: limit(event.clientX, half, innerWidth - half), y: limit(event.clientY, half, innerHeight - half) };
       if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > reach() * 0.5) from = { x: event.clientX, y: event.clientY };
       base.classList.add("held");
       place(from.x, from.y);
       update(event);
-    }, update, () => {
+    }, (event) => {
+      began.far ||= Math.hypot(event.clientX - began.x, event.clientY - began.y) > FAR * innerHeight;
+      update(event);
+    }, (event) => {
+      const spot = event?.type === "pointerup" && !began.far && performance.now() - began.since < TAP && spotOf(event);
+      if (spot) tell("t", ...spot); // too short to walk: a tap on something in the picture
       from = null;
       base.classList.remove("held");
       base.removeAttribute("style");
@@ -173,7 +252,7 @@
       }
       button.classList.add("held");
       buzz(8);
-      if (id === "gear") return;
+      if (!key) return;
       since = performance.now();
       press(key, true);
     }, (event) => {
@@ -189,7 +268,7 @@
     }, (event) => {
       if (drag) { drag = null; save(); return; }
       button.classList.remove("held");
-      if (id === "gear") { if (event?.type === "pointerup") openSettings(); return; }
+      if (!key) { if (event?.type === "pointerup") (id === "gear" ? openSettings : switchWhole)(); return; }
       const presses = since;
       setTimeout(() => { if (since === presses) press(key, false); }, event ? Math.max(0, since + SHORTEST - performance.now()) : 0);
     });
@@ -216,6 +295,7 @@
         <h2>Touch controls</h2>
         <label>Size <input type="range" name="size" min="70" max="140" step="5"></label>
         <label>See-through <input type="range" name="see" min="0" max="75" step="5"></label>
+        <p>In menus: tap, hold and drag, or swipe to scroll.</p>
         <label><input type="checkbox" name="left"> Picture on the left, more room for the buttons</label>
         ${navigator.vibrate ? '<label><input type="checkbox" name="buzz"> Vibrate</label>' : ""}
         <div class="row"><button data-do="move">Move buttons</button><button data-do="reset">Reset</button></div>
@@ -263,12 +343,38 @@
 
   function wholeScreen() {
     const page = document.documentElement;
-    if (!document.fullscreenElement && page.requestFullscreen)
+    if (settings.whole && canFill && !document.fullscreenElement)
       page.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation?.lock?.("landscape")).catch(() => { });
+  }
+  function switchWhole() {
+    if (!canFill) { letGo(); help.hidden = false; return; }
+    settings.whole = !document.fullscreenElement;
+    save();
+    if (settings.whole) wholeScreen(); else document.exitFullscreen();
+  }
+
+  let help = null;
+  function addHelp() {
+    help = make("div", "panel", document.body);
+    help.hidden = true;
+    help.innerHTML = `
+      <div class="paper" role="dialog" aria-label="Full screen on an iPhone">
+        <h2>Full screen on an iPhone</h2>
+        <p>Safari can't do it by itself, but a FarmLink on your Home Screen can:</p>
+        <ol><li>Tap <b>Stop playing</b> here.</li><li>Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.</li><li>Open FarmLink from there and tap <b>Play</b>.</li></ol>
+        ${location.protocol === "https:" ? "<p>This lasts until your friend sends a new link.</p>" : ""}
+        <div class="row"><button data-do="quit">Stop playing</button><button data-do="close" class="lit">Done</button></div>
+      </div>`;
+    help.addEventListener("click", ({ target }) => {
+      if (target.dataset.do === "quit") location.href = "./";
+      if (target.dataset.do === "close" || target === help) help.hidden = true;
+    });
+    quiet(help);
   }
 
   function start() {
     layer = make("div", "touch", null);
+    addFinger(make("div", "finger", layer));
     addStick("walk", 0, make("div", "area walk-area", layer));
     addStick("aim", 2, make("div", "area aim-area", layer));
     for (const button of BUTTONS) addButton(button, layer);
@@ -279,16 +385,19 @@
     make("img", "", turn).src = "farmlink/touch-turn.png";
     make("p", "", turn, "Turn your phone sideways");
     addSettings();
+    addHelp();
     quiet(layer);
     apply();
+    connect();
 
     // On a PC with a mouse there is nothing to touch, so the controls stay away until a finger does
     if (!matchMedia("(pointer: coarse)").matches) layer.classList.add("away");
     addEventListener("pointerdown", (event) => { if (event.pointerType === "touch" && layer.classList.contains("away")) show(true); }, true);
     addEventListener("pointerup", (event) => {
-      if (event.pointerType === "touch" && panel.hidden) wholeScreen();
-      try { window.app?.onUserInteraction(); } catch { /* not started yet */ } // browsers keep the sound off until somebody touches the page
+      if (event.pointerType === "touch" && panel.hidden && !event.target.closest?.("[data-id=full]")) wholeScreen();
     }, true);
+    for (const name of ["pointerup", "touchend"]) // browsers keep the sound off until somebody touches the page, and not all of them count both
+      addEventListener(name, () => { try { window.app?.onUserInteraction(); } catch { /* not started yet */ } }, true);
     addEventListener("blur", letGo);
     addEventListener("resize", letGo);
     document.addEventListener("visibilitychange", letGo);

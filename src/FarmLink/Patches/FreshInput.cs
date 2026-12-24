@@ -17,6 +17,7 @@ internal static class FreshInput
     private static void BeforeInputIsUsed(InputState __instance)
     {
         Sdl.PumpEvents();
+        TouchInput.Next();
         __instance.UpdateStates();
     }
 }

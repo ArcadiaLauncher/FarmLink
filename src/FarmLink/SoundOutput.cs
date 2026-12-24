@@ -11,7 +11,7 @@ namespace FarmLink;
 internal static class SoundOutput
 {
     private const string Library = "soft_oal";
-    private const int AllOutputs = 0x1013; // ALC_ALL_DEVICES_SPECIFIER
+    private const int AllOutputs = 0x1013, Connected = 0x313; // ALC_ALL_DEVICES_SPECIFIER, ALC_CONNECTED
     private static readonly int[] GameSettings = { 0x1992, 0, 0 }; // ALC_HRTF_SOFT off, the same as the game asks for
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -19,6 +19,9 @@ internal static class SoundOutput
 
     [DllImport(Library, EntryPoint = "alcGetString", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr GetString(IntPtr device, int what);
+
+    [DllImport(Library, EntryPoint = "alcGetIntegerv", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void GetNumber(IntPtr device, int what, int size, out int value);
 
     [DllImport(Library, EntryPoint = "alcGetProcAddress", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr GetFunction(IntPtr device, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
@@ -51,6 +54,16 @@ internal static class SoundOutput
 
     /// <summary>The name of the output the game uses right now.</summary>
     public static string? Current() => CurrentDevice() is var device && device != IntPtr.Zero ? Marshal.PtrToStringUTF8(GetString(device, AllOutputs)) : null;
+
+    /// <summary>Whether the game plays there right now. An output that was unplugged, or that Windows set up again, stays silent until the game opens it once more.</summary>
+    public static bool IsOn(string partOfName)
+    {
+        IntPtr device = CurrentDevice();
+        if (device == IntPtr.Zero)
+            return true; // this PC has no sound at all
+        GetNumber(device, Connected, 1, out int connected);
+        return connected != 0 && Current()!.Contains(partOfName, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static IntPtr CurrentDevice()
     {

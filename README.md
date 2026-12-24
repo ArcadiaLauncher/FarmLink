@@ -6,7 +6,7 @@ Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs 
 
 **[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. **[The website](https://farmlinkstardew.vercel.app)** has the steps for the PC and for the Xbox.
 
-**Status:** 0.8.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Status:** 0.9.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
 **Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
 
 FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.
@@ -40,7 +40,9 @@ The row "Play on a phone" in FarmLink adds [Moonlight Web](https://github.com/Mr
 
 - At home, the phone's camera opens the page with "Show code". "Add it" opens Windows' firewall for the page to devices in your home network only. The page has no encryption there, so never forward its port (8087) in your router.
 - The code and the invite link contain a secret key. Without it, the page shows nothing. "New link" makes a new key.
-- The touch controls act as a controller. The mouse and the keyboard of the PC stay closed for the phone.
+- The touch controls act as a controller. In menus, and on things in the game, a finger works directly: tap to click, hold and drag, swipe to scroll, and tap with a second finger for a right click, for example to take just one of a stack. That moves a pointer that only exists inside the friend's game. The mouse and the keyboard of the PC stay closed for the phone.
+- The button with the four corners switches the full screen on and off. On an iPhone, Safari can't do that, so the button explains the way over the Home Screen.
+- The friend's game plays its sound on an output that nobody hears in your room, and the stream takes it from there. The sound on the phone starts with the first touch.
 - They hide while a real controller is used on the phone.
 
 ## A friend in another house

@@ -7,7 +7,7 @@ namespace FarmLink.Patches;
 /// <summary>Cuts the friend's copy off from the real mouse and keyboard, which belong to the host.</summary>
 /// <remarks>
 /// When you play with a controller, the game moves the real mouse pointer to whatever is selected. In the friend's copy
-/// that would drag the host's pointer around, so the pointer there only exists inside the game.
+/// that would drag the host's pointer around, so the pointer there only exists inside the game. Fingers on a phone can move and click it too.
 /// </remarks>
 internal static class PrivateInput
 {
@@ -23,7 +23,8 @@ internal static class PrivateInput
 
     private static bool BeforeReadMouse(GameWindow window, ref MouseState __result)
     {
-        __result = MouseOf(window);
+        MouseState place = MouseOf(window);
+        __result = new MouseState(place.X, place.Y, TouchInput.Wheel, TouchInput.Left, ButtonState.Released, TouchInput.Right, ButtonState.Released, ButtonState.Released);
         return false;
     }
 

@@ -132,8 +132,15 @@ def test_join():
     check("host sees both farmers", True)
 
 
+def real_pads():
+    """How many Xbox controllers Windows has. Sunshine keeps one plugged in after somebody has left the stream."""
+    state = (ctypes.c_byte * 16)()
+    return sum(ctypes.windll.xinput1_4.XInputGetState(slot, state) == 0 for slot in range(4))
+
+
 def test_controllers():
     """Every controller belongs to one player."""
+    others = real_pads()  # the test's own ones only exist inside the two copies
     host, friend = ready()
     counts = host.state()["pads"], friend.state()["pads"]
     check("the streamed controller only exists for the friend", counts == (0, 1), f"host sees {counts[0]}, friend sees {counts[1]}")
@@ -167,7 +174,7 @@ def test_controllers():
         copy.ask("unplug")
     time.sleep(0.5)
     state = friend.state()
-    check("the friend's game stays as it is when their controller drops out", state["pads"] == 0 and state["menu"] is None)
+    check("the friend's game stays as it is when their controller drops out", state["pads"] == min(others, 1) and state["menu"] is None)
     for copy in (host, friend):
         copy.ask("plug", STREAM)
     time.sleep(0.5)
@@ -196,7 +203,10 @@ def test_controllers():
     moved = push(host, friend, leftx=1)
     host.ask("patch on", "PadFilter")
     host.ask("close menu")
-    check("(proof) without the filter this test sees the host move too", moved["host"], moved)
+    if others:
+        print("    left out: the proof that the host would move without the filter, because another controller is plugged in")
+    else:
+        check("(proof) without the filter this test sees the host move too", moved["host"], moved)
     friend.ask("patch off", "KeepRunning")
     moved = push(host, friend, leftx=-1)
     friend.ask("patch on", "KeepRunning")
@@ -661,6 +671,98 @@ PHONE_LAG = """window.lag = async (tries) => {
 }"""
 
 
+def check_touch(phone, host, friend):
+    """Fingers on the picture itself: menus, the toolbar and things on the map."""
+    look = lambda: friend.ask("things to touch")
+    where = lambda x, y: phone.run(f"(() => {{ const r = document.querySelector('.video-stream').getBoundingClientRect(); return [r.x + r.width * {x}, r.y + r.height * {y}]; }})()")
+
+    def finger(spot, seconds=0.05, to=None, second=False):
+        start = where(*spot)
+        phone.down(5, *start)
+        if second:
+            time.sleep(0.05)
+            phone.down(6, start[0] + 60, start[1])
+            time.sleep(0.05)
+            phone.up(6)
+        time.sleep(seconds)
+        if to:
+            end = where(*to)
+            for step in range(1, 9):
+                phone.move(5, *(a + (b - a) * step / 8 for a, b in zip(start, end)))
+                time.sleep(0.02)
+            time.sleep(0.1)
+        phone.up(5)
+        time.sleep(0.35)
+
+    real = lambda: host.state()["realPointer"]
+    sticks = lambda: phone.run("getComputedStyle(document.querySelector('.area')).display") != "none"
+    friend.ask("give", "(O)388", amount=10)
+    check("walking around, the sticks are there", soon(sticks))
+    phone.tap("[data-id=menu]", 0.1)
+    friend.wait("the menu", lambda s: s["menu"] == "GameMenu", 5)
+    check("in a menu, they make room", soon(lambda: not sticks(), 3))
+    phone.picture(RUN / "pictures" / "touch-menu.png")
+    now = look()
+    slot = next(i for i, item in enumerate(now["bag"]) if item == "Wood 10")
+    empty = now["bag"].index(None)
+    finger(now["slots"][slot], second=True)
+    check("a second finger takes one", look()["held"] == "Wood 1", look()["held"])
+    finger(now["slots"][slot])
+    check("a tap puts it back", (look()["held"], look()["bag"][slot]) == (None, "Wood 10"), look()["held"])
+    finger(now["slots"][slot])
+    check("a tap takes a thing", look()["held"] == "Wood 10", look()["held"])
+    finger(now["slots"][empty])
+    check("and puts it somewhere else", look()["bag"][empty] == "Wood 10" and look()["held"] is None, look()["bag"])
+    options = len(now["tabs"]) - 2
+    finger(now["tabs"][options])
+    if look()["scrolled"] is None:  # the order of the tabs depends on the game's version
+        finger(now["tabs"][options + 1])
+    check("a tap opens another tab", look()["scrolled"] == 0, look()["tab"])
+    finger((0.5, 0.7), 0, to=(0.5, 0.35))
+    down = look()["scrolled"]
+    finger((0.5, 0.35), 0, to=(0.5, 0.8))
+    check("a swipe scrolls down and up again", down > 0 and look()["scrolled"] < down, (down, look()["scrolled"]))
+    finger((0.5, 0.35), 0, to=(0.5, 0.9))
+    bar = look()["scrollBar"]
+    finger(bar, 0.3, to=(bar[0], bar[1] + 0.3))
+    check("holding drags the scroll bar", look()["scrolled"] > 3, look()["scrolled"])
+    phone.tap("[data-id=menu]", 0.1)
+    friend.wait("no menu", lambda s: s["menu"] is None, 5)
+    check("back outside, the sticks return", soon(sticks, 3))
+
+    now = look()
+    other = 3 if now["tool"] != 3 else 5
+    finger(now["toolbar"][other])
+    check("a tap chooses from the toolbar", look()["tool"] == other, look()["tool"])
+    friend.ask("chest")
+    time.sleep(0.3)
+    finger(look()["floor"])
+    check("a tap on the floor does nothing", friend.state()["menu"] is None and not look()["pointerShown"])
+    finger(look()["chest"])
+    check("a tap opens a chest next to the farmer", soon(lambda: friend.state()["menu"] == "ItemGrabMenu", 3), friend.state()["menu"])
+    soon(lambda: not sticks(), 3)  # the menu button has another place in menus
+    phone.tap("[data-id=menu]", 0.1)
+    friend.wait("no menu", lambda s: s["menu"] is None, 5)
+    before = real()
+    finger((0.3, 0.5))
+    check("none of this moves the host's mouse or opens the host's menu", any(real() == before for _ in range(1)) and host.state()["menu"] is None)
+    # a browser without a window always refuses the full screen, so this one pretends
+    phone.run("""(() => { let full = null; Object.defineProperty(document, 'fullscreenElement', { get: () => full, configurable: true });
+      Element.prototype.requestFullscreen = async function () { if (!navigator.userActivation.isActive) throw new TypeError('no finger'); full = this; };
+      document.exitFullscreen = async () => { full = null; }; })()""")
+    phone.tap("[data-id=rows]", 0.1)
+    whole = lambda: phone.run("Boolean(document.fullscreenElement)")
+    check("touching the game fills the whole screen", soon(whole, 3))
+    phone.tap("[data-id=full]", 0.1)
+    left = soon(lambda: not whole(), 3)
+    phone.tap("[data-id=rows]", 0.1)
+    time.sleep(0.5)
+    check("its button leaves the full screen, and it stays that way", left and not whole())
+    phone.tap("[data-id=full]", 0.1)
+    check("and goes back to it", soon(whole, 3))
+    check("the sound is on after the first touch", phone.run("document.querySelector('audio')?.muted") is False)
+
+
 def test_phone():
     """Playing in a phone's browser: the app adds Moonlight Web, the touch controls work with several fingers, and only the friend moves."""
     package = ROOT / "downloads" / "moonlight-web-x86_64-pc-windows-gnu.zip"
@@ -705,6 +807,7 @@ def test_phone():
         for copy in (host, friend):
             copy.ask("unplug")
         phone = Phone()
+        phone.ask("Page.addScriptToEvaluateOnNewDocument", source="window.WebSocket = class extends WebSocket { constructor(...all) { super(...all); if (String(all[0]).endsWith('/touch')) window.touchLine = this; } };")
         page = "http://phone.test:8091/"  # an ordinary address, because browsers allow more on 127.0.0.1 than a real phone gets
         phone.open(page + "j/" + (home / "phone" / "server" / "invite-key.txt").read_text())
         phone.wait("!$('pair').hidden", 30)
@@ -716,7 +819,16 @@ def test_phone():
         size = phone.wait("(() => { const video = document.querySelector('.video-stream'); return video?.videoWidth > 300 && [video.videoWidth, video.videoHeight]; })()", 25)
         picture = time.monotonic() - begun
         check("the picture comes in 1080p", size == [1920, 1080], size)
-        friend.wait("the phone's controller", lambda s: s["pads"] == 1, 15)
+        def nudge():  # counting controllers isn't enough: Sunshine keeps one plugged in after somebody has left
+            phone.down(1, 120, 260)
+            phone.move(1, 170, 260)
+            time.sleep(0.2)
+            arrived = not friend.state()["padSays"].startswith("0.0 0.0")
+            phone.up(1)
+            return arrived
+
+        check("the phone's stick arrives in the game", soon(nudge, 15))
+        friend.wait("the stick at rest", lambda s: s["padSays"].startswith("0.0 0.0"), 5)
         print(f"    picture after {picture:.1f} s, controls after {time.monotonic() - begun:.1f} s")
         check("only the friend gets the phone's controller", host.state()["pads"] == 0)
 
@@ -769,14 +881,29 @@ def test_phone():
 
         check("aiming doesn't move the host's mouse", any(stays() for _ in range(4)))  # several tries, because somebody may be using the mouse
 
+        def phone_knows(menu):  # the menu button has another place in menus, and a person only taps where they see it
+            phone.wait(f"document.querySelector('.touch').classList.contains('menu') === {json.dumps(menu)}", 3)
+            time.sleep(0.1)  # the game looks 60 times a second, and a finger can't be faster than that either
+
         for button, menu in (("menu", "GameMenu"), ("craft", "GameMenu")):
             phone.tap(f"[data-id={button}]", 0.1)
             friend.wait(f"the menu after {button}", lambda s: s["menu"] == menu, 5)
-            time.sleep(0.1)  # the game looks 60 times a second, and a finger can't be faster than that either
+            phone_knows(True)
             phone.tap("[data-id=menu]", 0.1)
             friend.wait("no menu", lambda s: s["menu"] is None, 5)
-            time.sleep(0.1)
+            phone_knows(False)
         check("menu and craft open and close the friend's menu", host.state()["menu"] is None)
+        # the word that a menu is open can arrive while a finger is on the button for it
+        phone.run("""(() => { let from = 0; window.held = 0; addEventListener('pointerdown', () => setTimeout(() => touchLine.onmessage({ data: '1' }), 5), { once: true, capture: true });
+            const look = setInterval(() => { const down = navigator.getGamepads()[0].buttons[0].pressed, now = performance.now(); if (down) { from ||= now; held = now - from; } else if (from) clearInterval(look); }, 1); })()""")
+        phone.tap("[data-id=menu]", 0.1)
+        friend.wait("the menu", lambda s: s["menu"] == "GameMenu", 5)
+        check("a menu that opens doesn't cut a press short", phone.run("held") > 60, phone.run("held"))
+        phone_knows(True)
+        phone.tap("[data-id=menu]", 0.1)
+        friend.wait("no menu", lambda s: s["menu"] is None, 5)
+        phone_knows(False)
+        check_touch(phone, host, friend)
         phone.tap("[data-id=gear]")
         time.sleep(0.2)
         check("the settings open", not phone.run("document.querySelector('.panel').hidden"))
@@ -791,6 +918,9 @@ def test_phone():
         before = gone()
         phone.open("about:blank")
         check("leaving the page ends the stream at once", not before and soon(gone, 5))
+        phone.open(page)  # where "Stop playing" goes
+        phone.wait("!$('ready').hidden", 20)
+        check("the address is still the whole invite, for an iPhone's Home Screen", phone.run("location.pathname").startswith("/j/"))
         phone.close()
         phone = None
         ctypes.windll.user32.PostMessageW(ctypes.c_void_p(window), 0x10, None, None)
@@ -802,6 +932,7 @@ def test_phone():
         farmlink.kill()
         if sunshine:
             sunshine.close()
+            check("the screens stay as they were", sunshine.left_screens_alone(), stream.screens())
         for copy in (host, friend):
             copy.ask("plug", STREAM)
 
@@ -854,6 +985,66 @@ def is_hidden_from_pictures(window):
     where = ctypes.c_ulong()
     ctypes.WinDLL("user32").GetWindowDisplayAffinity(ctypes.c_void_p(window), ctypes.byref(where))
     return where.value == 0x11
+
+
+def test_pairing():
+    """A new phone gets a number, also if its page opens twice or an older number still waits. Needs no game, and uses ports of its own."""
+    place, package = RUN / "pairing", ROOT / "downloads" / "moonlight-web-x86_64-pc-windows-gnu.zip"
+    if not package.exists():
+        print(f"  left out: the phone's page needs {package.relative_to(ROOT)}")
+        return
+    shutil.rmtree(place, ignore_errors=True)
+    home, config = place / "Mods" / "FarmLink", place / "sunshine"
+    home.mkdir(parents=True)
+    config.mkdir()
+    app = home / "FarmLink.exe"
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    (home / "game-stays-closed.txt").touch()
+    subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60)
+    settings = home / "phone" / "server" / "config.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text(f'{{"bind_address": "127.0.0.1:18092", "default_http_port": {stream.PORT}}}')
+    command = [str(app), "app", f"--folder={config}"]
+    farmlink = subprocess.Popen(command)
+    sunshine = phone = None
+    try:
+        app_window(farmlink)
+        key = home / "phone" / "server" / "invite-key.txt"
+        soon(key.exists)
+        sunshine = stream.TestStream(place / "stream")
+        waiting = lambda: len(sunshine.ask("/api/pin").get("pairings", []))
+        phone, page = Phone(port=9334), f"http://phone.test:18091/j/{key.read_text()}"
+        number = lambda: phone.wait("!$('pair').hidden && /^\\d{4}$/.test($('pin').textContent) && $('pin').textContent", 20)
+
+        phone.open(page)
+        first = number()
+        phone.open(page)
+        check("a page that opens twice shows the same number", number() == first)
+        phone.open(page)
+        check("also the third time, and the PC lists the phone once", number() == first and waiting() == 1)
+
+        farmlink.kill()
+        farmlink.wait(10)
+        farmlink = subprocess.Popen(command)
+        app_window(farmlink)
+        phone.open(page)
+        check("after a restart of FarmLink, the phone says that an older number still waits", phone.wait("!$('wait').hidden && $('note').textContent.includes('older number')", 15) and phone.run("$('pair').hidden && $('problem').hidden"))
+        phone.picture(RUN / "pictures" / "older-number.png")
+        with ThreadPoolExecutor() as pool:
+            older = sunshine.ask("/api/pin")["pairings"][0]["id"]
+            pool.submit(sunshine.ask, "/api/pin", {"pairing_id": older, "pin": first, "name": "Older"})  # nobody is there any more, so this only ends it in Sunshine
+            second = number()
+        check("and gets a new one by itself once the PC is free", bool(second) and waiting() == 1)
+        check("the number works", sunshine.type_pin(second) == "farmlink" and phone.wait("!$('ready').hidden", 20))
+        phone.open(page)
+        check("afterwards, no number is needed", phone.wait("!$('ready').hidden", 20) and phone.run("$('pair').hidden"))
+    finally:
+        if phone:
+            phone.close()
+        if sunshine:
+            sunshine.close()
+            check("the screens stay as they were", sunshine.left_screens_alone(), stream.screens())
+        farmlink.kill()
 
 
 def test_outside():
@@ -966,6 +1157,28 @@ def test_outside():
         found = [answers_to_two(first, more) for first in ("/api/hosts", "/api/host/stream/web_socket") for more in ("", upgrade, upgrade + "Wait: 1\r\n")]
         check("a second question behind an allowed one gets no answer", max(found) == 1, found)
 
+        def touch_line(cookie, *frames, more="Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"):
+            """What the way for the phone's fingers says, and whether it's still open after these messages."""
+            with socket.create_connection(("127.0.0.1", 8091), 8) as line:
+                line.settimeout(1)
+                line.sendall(f"GET /touch HTTP/1.1\r\nHost: a\r\nCookie: {cookie}\r\n{more}\r\n".encode())
+                said = line.recv(4096)
+                if b" 101 " not in said:
+                    return said.split()[1].decode(), False
+                accepted = b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in said  # the answer to this key in the standard's own example
+                try:
+                    for frame in frames:
+                        line.sendall(frame)
+                    line.sendall(b"\x89\x82\0\0\0\0hi")  # a ping, which has to come back
+                    return "101" if accepted else "wrong", line.recv(64) == b"\x8a\x02hi"
+                except OSError:
+                    return "101", False
+
+        said = lambda text: bytes([0x81, 0x80 | len(text)]) + b"\0\0\0\0" + text
+        refused = touch_line("nothing=1")[0], touch_line(cookie, more="")[0]
+        check("fingers only get in with the invite", refused == ("403", "404") and touch_line(cookie, said(b"t 0.5 0.5")) == ("101", True), refused)
+        check("nonsense from there is ignored, and too much of it hangs up", touch_line(cookie, said(b"quit"), said(b"t 9999 1"), said(b"x" * 100)) == ("101", True) and touch_line(cookie, b"\x81\xfe\xff\xff\0\0\0\0") == ("101", False))
+
         everything = lambda: windows_of(process)
         check("the address is hidden", soon(lambda: "Show" in everything()["FarmLink (test)"].buttons) and not is_hidden_from_pictures(window))
         click(everything()["FarmLink (test)"].buttons["Show"])
@@ -1065,6 +1278,7 @@ def test_link():
             process.kill()
         if sunshine:
             sunshine.close()
+            check("the screens stay as they were", sunshine.left_screens_alone(), stream.screens())
         router.close()
 
 
@@ -1482,7 +1696,7 @@ def test_starter():
         raise RuntimeError(f"There is a real crash marker, so this test doesn't touch it: {marker}")
     marker.touch()
     host, friend = Copy("host"), Copy("friend")
-    host_starter, friend_starter = host.click_starter(starter), friend.click_starter(starter, "--farmlink-windowed")
+    host_starter, friend_starter = host.click_starter(starter), friend.click_starter(starter, "--farmlink-windowed", "--testdriver-sound")
     time.sleep(1)
     away = stream_takes_sound(own_sound)
     check("your sound comes back when a stream takes it while the friend's game is still starting", away < 1 and friend_starter.poll() is None, f"{away:.2f} s")
@@ -1498,6 +1712,14 @@ def test_starter():
     time.sleep(1)
     sounds = host.state()["sound"], friend.state()["sound"]
     check("each copy stays on its own sound output", FRIEND_SOUND in sounds[1] and FRIEND_SOUND not in sounds[0], " / ".join(sounds))
+    friend.ask("sound to", sounds[0].removeprefix("OpenAL Soft on "))
+    lost = FRIEND_SOUND not in friend.state()["sound"]
+    check("the friend's sound goes back by itself when it lands on yours", lost and soon(lambda: FRIEND_SOUND in friend.state()["sound"], 3), friend.state()["sound"])
+    heard, end = set(), time.monotonic() + 6
+    while time.monotonic() < end:
+        heard |= sound.heard(friend.pid)
+        time.sleep(0.1)
+    check("the friend's game plays for the stream, and you hear nothing of it", len(heard) == 1 and FRIEND_SOUND in min(heard), ", ".join(heard) or "it plays nothing at all")
 
     second = host.click_starter(starter)
     check("a second click opens nothing new", second.wait(20) == 0 and host.state()["pid"] == host.pid and is_running(host.pid))
@@ -1592,6 +1814,8 @@ if __name__ == "__main__":
     if not chosen or "join" in chosen:  # joining for the first time needs an empty folder
         stop_all()
         prepare()
+    elif not (RUN / "running.json").exists() and (RUN / "mods-host").exists():
+        prepare(clean=False)  # otherwise the mods of the last test would run again
     begin = time.monotonic()
     try:
         for name in chosen or GROUPS:
