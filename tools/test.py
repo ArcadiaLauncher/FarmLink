@@ -846,6 +846,13 @@ def test_phone():
         size = phone.wait("(() => { const video = document.querySelector('.video-stream'); return video?.videoWidth > 300 && [video.videoWidth, video.videoHeight]; })()", 25)
         picture = time.monotonic() - begun
         check("the picture comes in 1080p", size == [1920, 1080], size)
+        where = "(() => { const box = document.querySelector('.video-stream').getBoundingClientRect(); return [box.left, innerWidth - box.right, box.top, innerHeight - box.bottom].map(Math.round); })()"
+        left, right, top, bottom = phone.run(where)
+        check("it's in the middle of the screen", abs(left - right) <= 1 and abs(top - bottom) <= 1 and min(left, top) >= 0, [left, right, top, bottom])
+        phone.run("window.app.getScreenKeyboard?.().setVisible?.(true); document.documentElement.style.setProperty('--stream-video-middle', '-48px'); document.querySelector('.hiddeninput')?.focus(); scrollTo(300, 300)")
+        time.sleep(0.3)
+        check("nothing moves it away, and no keyboard opens over it", phone.run(where) == [left, right, top, bottom] and phone.run("[scrollX, scrollY, document.activeElement.className]")[:2] == [0, 0] and not phone.run("document.activeElement.matches('input, textarea')"), phone.run(where))
+        phone.run("window.app.getScreenKeyboard?.().setVisible?.(false)")
         def nudge():  # counting controllers isn't enough: Sunshine keeps one plugged in after somebody has left
             phone.down(1, 120, 260)
             phone.move(1, 170, 260)

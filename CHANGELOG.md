@@ -3,6 +3,11 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-24
+### Fixed
+- On an iPhone, the picture could slide up behind Safari's bar, so that half of the game was off the screen. The page now stays where it is.
+- The picture is in the middle of the phone's screen. "Picture on the left" is still there behind the gear, for those who want more room for the buttons.
+
 ## [0.10.0] - 2026-12-24
 ### Changed
 - FarmLink's window has more room and shows one thing at a time: the next step of the setup in plain words, with one button. When a step is done, the next one comes by itself. After the setup, it asks how your friend plays: on an Xbox, on a phone, or in another house.

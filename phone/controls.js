@@ -6,7 +6,7 @@
   const KEYS = { b: 0, a: 1, y: 2, x: 3, lb: 4, rb: 5, lt: 6, rt: 7, back: 8, start: 9 };
   const REAL = [1, 0, 3, 2]; // a real controller's first four buttons, in the same order
   const SHORTEST = 70; // milliseconds: the game looks 60 times a second, and a quick tap must not fall in between
-  const DEFAULTS = { size: 100, see: 15, buzz: true, left: true, whole: true, places: {} };
+  const DEFAULTS = { size: 100, see: 15, buzz: true, aside: false, whole: true, places: {} };
   const canFill = Boolean(document.documentElement.requestFullscreen), isIPhone = /iPhone|iPod/.test(navigator.userAgent); // an iPhone only lets videos fill the screen
 
   // x and y are the middle of a button, counted from the bottom right corner in hundredths of the screen's height
@@ -281,7 +281,7 @@
   function apply() {
     layer.style.setProperty("--size", settings.size / 100);
     layer.style.setProperty("--see", 1 - settings.see / 100);
-    document.documentElement.classList.toggle("picture-left", settings.left);
+    document.documentElement.classList.toggle("picture-left", settings.aside);
   }
   function openSettings() {
     letGo();
@@ -296,7 +296,7 @@
         <label>Size <input type="range" name="size" min="70" max="140" step="5"></label>
         <label>See-through <input type="range" name="see" min="0" max="75" step="5"></label>
         <p>In menus: tap, hold and drag, or swipe to scroll.</p>
-        <label><input type="checkbox" name="left"> Picture on the left, more room for the buttons</label>
+        <label><input type="checkbox" name="aside"> Picture on the left, more room for the buttons</label>
         ${navigator.vibrate ? '<label><input type="checkbox" name="buzz"> Vibrate</label>' : ""}
         <div class="row"><button data-do="move">Move buttons</button><button data-do="reset">Reset</button></div>
         <div class="row"><button data-do="quit">Stop playing</button><button data-do="close" class="lit">Done</button></div>
@@ -361,7 +361,7 @@
       <div class="paper" role="dialog" aria-label="Full screen on an iPhone">
         <h2>Full screen on an iPhone</h2>
         <p>Safari can't do it by itself, but a FarmLink on your Home Screen can:</p>
-        <ol><li>Tap <b>Stop playing</b> here.</li><li>Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.</li><li>Open FarmLink from there and tap <b>Play</b>.</li></ol>
+        <ol><li>Tap <b>Stop playing</b> here. If there is a compass at the top right, tap that too.</li><li>Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>.</li><li>Open FarmLink from there and tap <b>Play</b>.</li></ol>
         ${location.protocol === "https:" ? "<p>This lasts until your friend sends a new link.</p>" : ""}
         <div class="row"><button data-do="quit">Stop playing</button><button data-do="close" class="lit">Done</button></div>
       </div>`;
@@ -370,6 +370,11 @@
       if (target.dataset.do === "close" || target === help) help.hidden = true;
     });
     quiet(help);
+  }
+
+  /** An iPhone can still push the page away, for example when its own bars come and go. */
+  function pin() {
+    if (scrollX || scrollY || visualViewport?.offsetTop || visualViewport?.offsetLeft) scrollTo(0, 0);
   }
 
   function start() {
@@ -398,6 +403,9 @@
     }, true);
     for (const name of ["pointerup", "touchend"]) // browsers keep the sound off until somebody touches the page, and not all of them count both
       addEventListener(name, () => { try { window.app?.onUserInteraction(); } catch { /* not started yet */ } }, true);
+    for (const [what, name] of [[window, "scroll"], [window, "resize"], [window, "focusout"], [window.visualViewport, "scroll"], [window.visualViewport, "resize"]])
+      what?.addEventListener(name, pin);
+    document.addEventListener("touchmove", (event) => { if (event.cancelable && !event.target.closest?.(".paper, .modal-background")) event.preventDefault(); }, { passive: false });
     addEventListener("blur", letGo);
     addEventListener("resize", letGo);
     document.addEventListener("visibilitychange", letGo);
