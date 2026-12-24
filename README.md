@@ -6,7 +6,7 @@ Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs 
 
 **[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. **[The website](https://farmlinkstardew.vercel.app)** has the steps for the PC and for the Xbox.
 
-**Status:** 0.7.1, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Status:** 0.8.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
 **Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
 
 FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.
@@ -51,6 +51,12 @@ The row "Friend in another house" is off until you turn it on. Then, while FarmL
 - **Phone:** "Copy link" copies an encrypted link (https) that doesn't contain your address. It's made by [cloudflared](https://github.com/cloudflare/cloudflared) 2026.12.2 (Apache-2.0, by Cloudflare), which FarmLink downloads after asking you. [Cloudflare's terms](https://www.cloudflare.com/website-terms/) apply. The page travels through Cloudflare; the picture goes straight from your PC to the phone, and through Cloudflare only if nothing else works. The link is new each time FarmLink is opened, and Cloudflare promises no uptime for such links.
 
 Every new device also needs a PIN that you type on the PC. FarmLink never shows your internet address, and windows with your home address are left out of screenshots and streams (Windows 10 version 2004 or newer). To make the connection, your friend's device does learn your address, as with most games without a server of their own.
+
+## Updates
+
+FarmLink updates itself. When it opens, and every 10 minutes while it's open, it asks GitHub for the newest release of this repository, checks the download's fingerprint, replaces its own three files and opens again. It waits while a game is open, while your friend plays, and after you made an invite, because the link would end. Nothing about you or your PC is sent, but GitHub sees your internet address, as with any website. To switch it off, put an empty file named `no-updates.txt` next to `FarmLink.exe`.
+
+Versions before 0.8.0 don't have this yet: download FarmLink once more and replace the old files.
 
 ## Remove it
 

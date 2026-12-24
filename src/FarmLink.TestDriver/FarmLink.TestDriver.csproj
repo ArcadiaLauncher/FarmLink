@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>FarmLink.TestDriver</RootNamespace>
-    <Version>0.7.1</Version>
+    <Version>0.8.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\FarmLink\FarmLink.csproj" Private="false" />

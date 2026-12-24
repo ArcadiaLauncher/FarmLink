@@ -14,6 +14,9 @@ from common import GAME, MACHINE, ROOT, avoid_faulty_processors, build, deploy
 def package():
     """A zip with one folder that belongs into the game's Mods folder."""
     mod, app = build("FarmLink"), build("FarmLink.Starter")
+    version, inside = json.loads((mod / "manifest.json").read_text("utf-8"))["Version"], (app / "FarmLink.exe").read_bytes()
+    if f"{version}.0".encode("utf-16-le") not in inside:  # the updater refuses a release whose parts don't match
+        raise SystemExit(f"FarmLink.exe isn't version {version}. Change the version in both projects and in manifest.json.")
     file = ROOT / "release" / "FarmLink.zip"
     with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as package:
         for source in (mod / "manifest.json", mod / "FarmLink.dll", app / "FarmLink.exe"):

@@ -17,11 +17,14 @@ import socket
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import winreg
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -472,7 +475,8 @@ def message_box(process, timeout=20, title="FarmLink"):
             owner, text = ctypes.c_ulong(), ctypes.create_unicode_buffer(1000)
             user.GetWindowThreadProcessId(window, ctypes.byref(owner))
             if owner.value == process.pid:
-                user.GetWindowTextW(user.GetDlgItem(window, 0xFFFF), text, 1000)
+                if not user.GetWindowTextW(user.GetDlgItem(window, 0xFFFF), text, 1000):
+                    continue  # it's only just opening
                 user.PostMessageW(window, 0x10, 0, 0)  # WM_CLOSE
                 return text.value
         time.sleep(0.1)
@@ -1129,6 +1133,222 @@ def test_app():
     check("and the app closes again", first.wait(10) == 0)
 
 
+class PretendGitHub:
+    """Answers like GitHub's list of releases, with the version that a test wants to offer."""
+
+    def __init__(self):
+        self.version, self.zip, self.fingerprint, self.asked = "0.0.1", b"", None, []
+        github = self
+
+        class Answer(BaseHTTPRequestHandler):
+            def do_GET(self):
+                github.asked.append((self.path, dict(self.headers)))
+                body = github.zip if self.path.endswith(".zip") else json.dumps({"tag_name": f"v{github.version}", "assets": [{
+                    "name": "FarmLink.zip", "digest": "sha256:" + (github.fingerprint or hashlib.sha256(github.zip).hexdigest()), "browser_download_url": github.address + "/FarmLink.zip"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+        self.address = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def offer(self, version, files, fingerprint=None):
+        (folder := RUN / "update").mkdir(exist_ok=True)
+        with zipfile.ZipFile(folder / "offer.zip", "w", zipfile.ZIP_DEFLATED) as package:
+            for name, content in files.items():
+                package.writestr("FarmLink/" + name, content)
+        self.version, self.zip, self.fingerprint = version, (folder / "offer.zip").read_bytes(), fingerprint
+        self.asked.clear()
+
+
+def test_update():
+    """FarmLink gets new versions by itself. Works on copies and asks a pretend GitHub."""
+    stop_all()  # it doesn't update while a game is open
+    place = RUN / "update"
+    shutil.rmtree(place, ignore_errors=True)
+    home, config = place / "game" / "Mods" / "FarmLink", place / "sunshine"
+    home.mkdir(parents=True)
+    config.mkdir()
+    built, manifest = (build("FarmLink.Starter") / "FarmLink.exe").read_bytes(), (ROOT / "src" / "FarmLink" / "manifest.json").read_text("utf-8")
+    now = json.loads(manifest)["Version"]
+    old = {"FarmLink.exe": built, "manifest.json": manifest.encode(), "FarmLink.dll": b"old mod"}
+    new = {"FarmLink.exe": (build("FarmLink.Starter", "9.9.9", place / "new") / "FarmLink.exe").read_bytes(), "manifest.json": manifest.replace(now, "9.9.9").encode(), "FarmLink.dll": b"new mod"}
+    app, github, router = home / "FarmLink.exe", PretendGitHub(), TestRouter()
+    user = ctypes.WinDLL("user32")
+    (place / "game" / "StardewModdingAPI.exe").touch()
+    marker, stays_closed = place / "game" / "smapi-internal" / "StardewModdingAPI.crash.marker", home / "game-stays-closed.txt"  # starting the game deletes the first one
+    marker.parent.mkdir()
+    listed = [{"device_id": f"{{screen-{n}}}", "info": {"primary": n == 1}} for n in (1, 2)]
+    (config / "sunshine.log").write_text("Currently available display devices:\n" + json.dumps(listed, indent=2) + "\n")
+
+    def files():
+        try:
+            return {name: (home / name).read_bytes() for name in old}
+        except (FileNotFoundError, PermissionError):
+            return {}  # they are being replaced in this moment, so they count as neither old nor new
+
+    def leftovers():
+        return [path.name for path in home.iterdir() if path.suffix in (".old", ".new")]
+
+    def open_old(opens_game=False, more=()):
+        for name, content in old.items():
+            (home / name).write_bytes(content)
+        stays_closed.unlink(missing_ok=True) if opens_game else stays_closed.touch()
+        marker.touch()
+        process = subprocess.Popen([str(app), "app", f"--folder={config}", f"--updates={github.address}/latest", *more])
+        app_window(process)
+        return process
+
+    def owner():
+        """The process that shows FarmLink's window now."""
+        user.FindWindowW.restype = ctypes.c_void_p
+        number = ctypes.c_ulong()
+        user.GetWindowThreadProcessId(ctypes.c_void_p(user.FindWindowW(None, "FarmLink (test)")), ctypes.byref(number))
+        return number.value
+
+    def is_free():
+        try:
+            app.open("r+b").close()
+            return True
+        except PermissionError:
+            return False
+
+    def close():
+        """Close FarmLink and wait for its end. The window goes first, the program a moment later."""
+        user.FindWindowW.restype = ctypes.c_void_p
+        while window := user.FindWindowW(None, "FarmLink (test)"):
+            user.PostMessageW(ctypes.c_void_p(window), 0x10, None, None)
+            time.sleep(0.3)
+        soon(lambda: not app.exists() or is_free(), 20)
+
+    try:
+        shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+        subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90)
+
+        github.offer(now, new)
+        process = open_old()
+        asked = soon(lambda: github.asked)
+        time.sleep(1.5)
+        check("the newest version stays as it is", files() == old and process.poll() is None and len(github.asked) == 1)
+        check("it tells GitHub nothing but its name", set(asked[0][1]) <= {"User-Agent", "Host", "Connection"} and asked[0][1]["User-Agent"] == "FarmLink" and asked[0][0] == "/latest", asked[0])
+        close()
+
+        github.offer("0.0.9", new)
+        process = open_old()
+        soon(lambda: github.asked)
+        time.sleep(1.5)
+        check("it never goes back to an older version", files() == old and process.poll() is None)
+        close()
+
+        for name, offer in (("a damaged download", (new, "0" * 64)), ("a file that isn't the version it's called", (new | {"FarmLink.exe": built}, None)), ("one without the app", ({"manifest.json": new["manifest.json"]}, None))):
+            github.offer("9.9.9", *offer)
+            process = open_old()
+            soon(lambda: len(github.asked) >= 2)
+            time.sleep(2.5)
+            check(f"{name} is refused", len(github.asked) == 2 and files() == old and not leftovers() and process.poll() is None and owner() == process.pid, leftovers())
+            close()
+
+        github.offer("9.9.9", new)
+        (home / "no-updates.txt").touch()
+        process = open_old()
+        time.sleep(3)
+        check("with no-updates.txt it never asks", not github.asked and files() == old)
+        close()
+        (home / "no-updates.txt").unlink()
+
+        github.offer("9.9.9", new)
+        with open(home / "manifest.json", "wb") as locked:  # somebody holds the second of the three files, for example a virus scanner
+            locked.write(old["manifest.json"])
+            locked.flush()
+            (home / "FarmLink.exe").write_bytes(built)
+            (home / "FarmLink.dll").write_bytes(old["FarmLink.dll"])
+            stays_closed.touch()
+            process = subprocess.Popen([str(app), "app", f"--folder={config}", f"--updates={github.address}/latest"])
+            app_window(process)
+            soon(lambda: len(github.asked) >= 2)
+            time.sleep(3)
+            check("if one file can't be replaced, all old ones stay and FarmLink goes on", files() == old and not leftovers() and process.poll() is None, leftovers())
+        close()
+
+        stand_in = place / "other" / "StardewModdingAPI.exe"  # a harmless stand-in with the game's name
+        stand_in.parent.mkdir()
+        shutil.copy(Path(os.environ["WINDIR"]) / "System32" / "ping.exe", stand_in)
+        playing = subprocess.Popen([str(stand_in), "-n", "90", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=0x08000000)
+        try:
+            github.offer("9.9.9", new)
+            process = open_old(opens_game=True)
+            soon(lambda: len(github.asked) >= 2)
+            time.sleep(3)
+            check("while somebody plays, it waits", files() == old and process.poll() is None)
+        finally:
+            playing.kill()
+        ended = time.monotonic()
+        check("after the game, it updates itself", soon(lambda: files() == new, 15) and process.wait(10) == 0, f"{time.monotonic() - ended:.1f} s")
+        after = soon(lambda: owner() if owner() not in (0, process.pid) else 0, 15)
+        check("and opens again as the new version", bool(after) and after != process.pid)
+        check("its old files are gone", soon(lambda: not leftovers()), leftovers())
+        time.sleep(4)
+        check("this doesn't open the game", marker.exists() and owner() == after)
+        close()
+
+        process = open_old(opens_game=True)
+        check("an update at the start comes before the game", soon(lambda: not marker.exists(), 25) and files() == new and process.poll() == 0)
+        after = owner()
+        for child in subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={after}').ProcessId"], capture_output=True, text=True).stdout.split():
+            message_box(SimpleNamespace(pid=int(child)))  # the game here is an empty file, so the starter complains
+        time.sleep(1)
+        window_picture(user.FindWindowW(None, "FarmLink (test)"), RUN / "pictures" / "updated.png")
+        check("the new version doesn't update again and again", owner() == after and files() == new)
+        close()
+
+        package = ROOT / "downloads" / "moonlight-web-x86_64-pc-windows-gnu.zip"
+        if not package.exists():
+            print(f"  left out: the phone's page needs {package.relative_to(ROOT)}")
+            return
+        (home / "FarmLink.exe").write_bytes(built)
+        subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60)
+        settings = home / "phone" / "server" / "config.json"
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text(f'{{"bind_address": "127.0.0.1:8092", "default_http_port": {stream.PORT}}}')
+        (config / "sunshine_state.json").write_text('{"username": "tester", "password": "x", "salt": "x", "root": {"named_devices": []}}')
+        (home / "friends-from-outside.txt").touch()
+
+        def page():
+            try:
+                return ask_page("http://127.0.0.1:8091/")[0]
+            except OSError as error:
+                return type(error).__name__
+
+        playing = subprocess.Popen([str(stand_in), "-n", "90", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=0x08000000)
+        try:
+            process = open_old(more=[f"--router={router.address}"])
+            soon(lambda: len(github.asked) >= 2)
+            check("the phone's page is open", soon(lambda: page() == 403, 15), page())
+            click(soon(lambda: windows_of(process)["FarmLink (test)"].buttons.get("Invite"), 15))
+            invite = soon(lambda: windows_of(process).get("Invite a friend"))
+            user.PostMessageW(ctypes.c_void_p(invite.id), 0x10, None, None)
+        finally:
+            playing.kill()
+        time.sleep(7)
+        check("after an invite, it waits for the next start", files() == old and process.poll() is None and owner() == process.pid)
+        close()
+        process = open_old(more=[f"--router={router.address}"])
+        check("then it updates", soon(lambda: files() == new, 15) and process.wait(15) == 0)
+        after = soon(lambda: owner() if owner() not in (0, process.pid) else 0, 15)
+        check("and the phone's page opens again", bool(after) and soon(lambda: page() == 403, 20), page())
+    finally:
+        if sys.exc_info()[0]:
+            time.sleep(5)  # a new version may still be opening, and would disturb the next tests
+        close()
+        router.close()
+        github.server.shutdown()
+
+
 def windows_list(name="FarmLink (test)"):
     """What Windows' list of apps knows about it, or nothing."""
     try:
@@ -1159,7 +1379,7 @@ def test_remove():
             if text is not None:
                 file.write_text(text)
         assert subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90).returncode == 0
-        for file in ("FarmLink.dll", "config.json", "game-stays-closed.txt", "phone/web-server.exe", "phone/server/invite-key.txt"):
+        for file in ("FarmLink.dll", "config.json", "game-stays-closed.txt", "no-updates.txt", "FarmLink.exe.old", "manifest.json.new", "phone/web-server.exe", "phone/server/invite-key.txt"):
             (home / file).write_text("x")
         if is_mod:
             shutil.copy(manifest, home)

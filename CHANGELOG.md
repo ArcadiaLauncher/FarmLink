@@ -3,6 +3,12 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+### Added
+- FarmLink updates itself. It looks for a new version when it opens and every 10 minutes after that, and never changes while somebody is playing. Older versions need one last download by hand.
+### Fixed
+- If you closed FarmLink while the game was still open, the page for phones didn't start the next time you opened it.
+
 ## [0.7.1] - 2026-12-23
 ### Fixed
 - Sometimes your friend's farmer didn't react to the controller or the phone after connecting, because the game saw one controller twice and listened to the one that never moved. It now follows the one that moves.

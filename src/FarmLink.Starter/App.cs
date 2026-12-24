@@ -24,7 +24,7 @@ internal sealed class App : Form
     private const int PagePort = 47990, PageWidth = 368, PageHeight = 392, Ground = 124, RowTop = 126, RowHeight = 27, Rows = 7, NoteTop = 321;
     private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["home", "screens", "router", "key", "pad", "phone", "letter"];
     private static readonly int ShownAgain = RegisterWindowMessage(OpenAgain), AskedToRemove = RegisterWindowMessage(AskRemove);
-    private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60), UpdateLimit = TimeSpan.FromSeconds(6);
 
     public static readonly string Title = StreamSetup.IsTest ? "FarmLink (test)" : "FarmLink"; // a test leaves the window of the real one alone
 
@@ -37,7 +37,9 @@ internal sealed class App : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private Row[] rows = [];
     private string busy = "", address = "";
-    private bool isLooking, isRemoving, wasJustOpened = true;
+    private bool isLooking, isRemoving, wasJustOpened = true, hasLooked, isUpdating, isReplacing, hasInvited, updateFailed;
+    private string news = ""; // about updates
+    private DateTime newsUntil;
     private DateTime hideAt; // until then, the address is on the screen
 
     /// <summary>One thing that has to be ready.</summary>
@@ -51,6 +53,7 @@ internal sealed class App : Form
     [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? kind, string title);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int RegisterWindowMessage(string name);
@@ -59,8 +62,9 @@ internal sealed class App : Form
     private static string Season => Seasons[DateTime.Now.Month % 12 / 3];
 
     /// <summary>Open the window, or only the question whether FarmLink should be removed.</summary>
-    public static void Run(bool remove)
+    public static void Run(bool remove, string[] args)
     {
+        bool isUpdated = !remove && Updater.Finish(args);
         using Mutex only = new(true, @"Local\" + Title, out bool isFirst);
         if (!isFirst)
         {
@@ -72,7 +76,7 @@ internal sealed class App : Form
         }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
-        Application.Run(remove ? new RemoveWindow(ChooseUnit()) { ShowInTaskbar = true, StartPosition = FormStartPosition.CenterScreen } : new App());
+        Application.Run(remove ? new RemoveWindow(ChooseUnit()) { ShowInTaskbar = true, StartPosition = FormStartPosition.CenterScreen } : new App(isUpdated, args));
     }
 
     private static int ChooseUnit()
@@ -85,8 +89,13 @@ internal sealed class App : Form
         return unit;
     }
 
-    private App()
+    private App(bool isUpdated, string[] args)
     {
+        this.wasJustOpened = !args.Contains(Updater.QuietSwitch);
+        if (args.Contains(Updater.MinimizedSwitch))
+            this.WindowState = FormWindowState.Minimized;
+        if (isUpdated)
+            this.Tell($"FarmLink is now version {Updater.Current}.");
         this.unit = ChooseUnit();
         this.text = Resources.PixelFont(10 * this.unit);
         this.bold = Resources.PixelFont(10 * this.unit, FontStyle.Bold);
@@ -127,7 +136,12 @@ internal sealed class App : Form
         this.Controls.Add(this.starts);
         this.ActiveControl = this.play;
 
-        this.timer.Tick += (_, _) => this.Look();
+        this.timer.Tick += async (_, _) =>
+        {
+            this.Look();
+            if (!this.wasJustOpened) // else it's done before the game opens
+                await this.KeepUpToDate();
+        };
         this.Activated += (_, _) => this.Look();
         this.Shown += (_, _) => this.Look();
         this.timer.Start();
@@ -173,9 +187,9 @@ internal sealed class App : Form
 
     private async void Look()
     {
-        if (this.isLooking || this.isRemoving || this.WindowState == FormWindowState.Minimized)
+        if (this.isLooking || this.isRemoving || (this.hasLooked && this.WindowState == FormWindowState.Minimized))
             return;
-        this.isLooking = true;
+        this.isLooking = this.hasLooked = true;
         try
         {
             string screen = Screen.AllScreens.Length > 1 ? "Your friend's game will fill it." : "";
@@ -203,19 +217,72 @@ internal sealed class App : Form
                 this.hideAt = default;
                 Screenshots.Allow(this);
             }
-            this.show.Visible = this.busy == "" && !FriendPlays && home != "" && !this.IsShowing;
+            this.show.Visible = this.busy == "" && !FriendPlays && home != "" && !this.IsShowing && !this.HasNews;
             this.shortcut.Visible = !File.Exists(Shortcuts.Desktop);
             this.AccessibleDescription = string.Join(" ", found.Select(row => $"{row.Name}: {(row.IsReady ? "ready" : "not ready")}. {row.Detail}"));
             this.Invalidate();
             if (this.wasJustOpened && this.busy == "")
             {
-                this.wasJustOpened = false;
+                Task update = this.KeepUpToDate();
+                await Task.WhenAny(update, Task.Delay(UpdateLimit)); // a slow network doesn't keep the farm closed
+                if (this.isReplacing)
+                    await update; // but once the files change, it's a matter of a moment
+                if (this.IsDisposed)
+                    return;
                 bool isReady = found[0].IsReady && found[2].IsReady; // while the streaming isn't set up, the game would only be in the way
-                if (this.starts.Checked && isReady && !await Task.Run(() => Program.IsHostPlaying))
+                bool opens = this.starts.Checked && isReady && !await Task.Run(() => Program.IsHostPlaying);
+                if (this.isReplacing)
+                    await update;
+                if (this.IsDisposed)
+                    return;
+                this.wasJustOpened = false; // from here on, a new version doesn't open the game again
+                if (opens)
                     this.Play();
             }
         }
         finally { this.isLooking = false; }
+    }
+
+    // ----- new versions
+
+    private bool HasNews => DateTime.UtcNow < this.newsUntil;
+
+    private void Tell(string text) => (this.news, this.newsUntil) = (text, DateTime.UtcNow.AddSeconds(30));
+
+    /// <summary>A restart would get in the way of an open question, a friend who plays, or an invite, whose link ends with this program.</summary>
+    private bool MayRestart => this.busy == "" && !this.isRemoving && !this.hasInvited && !FriendPlays && IsWindowEnabled(this.Handle);
+
+    /// <summary>Look for a new version now and then, and change to it as soon as nobody is playing.</summary>
+    private async Task KeepUpToDate()
+    {
+        if (this.isUpdating || this.updateFailed || !(Updater.IsDue || Updater.Waiting != null))
+            return;
+        this.isUpdating = true;
+        try
+        {
+            if (Updater.IsDue)
+                await Task.Run(Updater.Look);
+            if (Updater.Waiting == null || this.IsDisposed || !this.MayRestart || await Task.Run(() => Program.IsAnyGameOpen) || !this.MayRestart)
+                return;
+            bool isFirst = this.wasJustOpened; // then the new version opens the game, as this one would have
+            this.isReplacing = true;
+            this.busy = "Updating FarmLink...";
+            this.Invalidate();
+            if (await Task.Run(() => Program.WhileNoGameIsOpen(Updater.Install)))
+            {
+                Updater.OpenNew(new[] { isFirst ? "" : Updater.QuietSwitch, isFirst || ActiveForm == this ? "" : Updater.MinimizedSwitch }.Where(part => part != "").ToArray());
+                this.Close(); // without a question, because isReplacing is still set
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            this.updateFailed = true; // the next start tries again
+            this.Tell($"Version {Updater.Waiting} is on the website.");
+        }
+        finally { this.isUpdating = false; }
+        this.isReplacing = false;
+        this.busy = "";
     }
 
     private Row[] Check(string screen)
@@ -269,6 +336,7 @@ internal sealed class App : Form
             return new(Name, "Extra: one click, then send an invite.", false, "Turn on", this.TurnOnOutside, isExtra: true);
         return new(Name, "On, as long as FarmLink is open.", true, "Invite", () =>
         {
+            this.hasInvited = true;
             using InviteWindow window = new(this.unit, () => this.OpenPage(PinPage), () => Open(Guide + "/#far"));
             window.ShowDialog(this);
         }, isExtra: true);
@@ -366,7 +434,7 @@ internal sealed class App : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
-        if (e.CloseReason == CloseReason.UserClosing && (PhonePlay.IsRunning || Outside.IsOpenForXbox) && FriendPlays
+        if (e.CloseReason == CloseReason.UserClosing && !this.isReplacing && (PhonePlay.IsRunning || Outside.IsOpenForXbox) && FriendPlays
             && MessageBox.Show(this, "Your friend is playing. If they use a phone or are in another house, closing FarmLink ends their game.\n\nClose it anyway?", Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.No)
             e.Cancel = true;
         if (e.Cancel)
@@ -488,7 +556,7 @@ internal sealed class App : Form
             this.Write(page, row.Detail, this.text, row.IsReady || row.IsExtra || row.Detail == Later ? "#6b3a28" : "#9c1f2e", 50, y + 15);
         }
 
-        string status = this.busy != "" ? this.busy : FriendPlays ? "Your friend is here!" : this.address == "" ? "" : this.IsShowing ? "This PC's address: " + this.address : "This PC's address: hidden";
+        string status = this.busy != "" ? this.busy : FriendPlays ? "Your friend is here!" : this.HasNews ? this.news : this.address == "" ? "" : this.IsShowing ? "This PC's address: " + this.address : "This PC's address: hidden";
         if (status == "")
             return;
         this.Stretch(page, "note", 4, 74, NoteTop, PageWidth - 148, 16);

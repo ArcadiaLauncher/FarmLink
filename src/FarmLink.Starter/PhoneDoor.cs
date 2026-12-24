@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -69,6 +70,11 @@ internal static class PhoneDoor
         return string.Concat(bytes.Select(one => Letters[one % Letters.Length])); // 32 letters, so all are equally likely
     }
 
+    [DllImport("kernel32.dll")] private static extern bool SetHandleInformation(IntPtr handle, int which, int value);
+
+    /// <summary>Windows gives connections to every program that this one starts. The game or a new version of FarmLink would then keep the port busy.</summary>
+    private static void KeepToMyself(Socket socket) => SetHandleInformation(socket.Handle, 1, 0); // HANDLE_FLAG_INHERIT
+
     /// <summary>Start listening. Devices in the house need the rule in Windows' firewall for it.</summary>
     public static void Open(int port, int inner, bool onlyThisPc)
     {
@@ -76,6 +82,7 @@ internal static class PhoneDoor
             return;
         _ = Key;
         TcpListener opened = new(onlyThisPc ? IPAddress.Loopback : IPAddress.Any, port) { ExclusiveAddressUse = true };
+        KeepToMyself(opened.Server);
         opened.Start();
         listener = opened;
         Task.Run(async () =>
@@ -85,6 +92,7 @@ internal static class PhoneDoor
                 TcpClient phone;
                 try { phone = await opened.AcceptTcpClientAsync(); }
                 catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { return; }
+                KeepToMyself(phone.Client);
                 if (!Room.Wait(0))
                 {
                     phone.Close();

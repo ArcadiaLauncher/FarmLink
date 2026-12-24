@@ -13,7 +13,7 @@ namespace FarmLink.Starter;
 
 /// <summary>FarmLink's window, and what starts the host's or the friend's copy of the game.</summary>
 /// <remarks>
-///   FarmLink.exe           opens the window that shows what is ready and starts the rest.
+///   FarmLink.exe           opens the window that shows what is ready and starts the rest. It also keeps FarmLink up to date.
 ///   FarmLink.exe host      opens your copy, or brings it to the front if it's already open.
 ///   FarmLink.exe friend    opens the friend's copy and stays until it closes, so the streaming program knows when they stop playing.
 ///   FarmLink.exe cover     fills the friend's screen until the game is there, and again after it.
@@ -44,7 +44,7 @@ internal static class Program
                 case "app":
                 case "uninstall":
                     StreamSetup.UseTestFolder(args);
-                    Thread window = new(() => App.Run(role == "uninstall")); // not on this thread, because HostSound can't work next to a window's thread
+                    Thread window = new(() => App.Run(role == "uninstall", args)); // not on this thread, because HostSound can't work next to a window's thread
                     window.SetApartmentState(ApartmentState.STA);
                     window.Start();
                     window.Join();
@@ -234,7 +234,23 @@ internal static class Program
     public static bool IsHostPlaying => FindCopy("host") != null || IsNormalGameOpen();
 
     /// <summary>Whether any copy is open, also the friend's. Every one of them uses the mod's files.</summary>
-    public static bool IsAnyGameOpen => FindCopy("friend") != null || IsHostPlaying;
+    public static bool IsAnyGameOpen => new[] { Path.GetFileNameWithoutExtension(GameExe), "Stardew Valley" }.Any(name => Process.GetProcessesByName(name).Length > 0);
+
+    /// <summary>Do something with the mod's files while no copy of the game is open and none can start. Returns false if one is open.</summary>
+    public static bool WhileNoGameIsOpen(Action work)
+    {
+        using Mutex oneAtATime = new(false, @"Local\FarmLink.Starting");
+        try { oneAtATime.WaitOne(); }
+        catch (AbandonedMutexException) { }
+        try
+        {
+            if (IsAnyGameOpen)
+                return false;
+            work();
+            return true;
+        }
+        finally { oneAtATime.ReleaseMutex(); }
+    }
 
     private static bool IsNormalGameOpen() =>
         CommandLines().Values.Any(line => !line.Contains("--farmlink-")) || Process.GetProcessesByName("Stardew Valley").Length > 0;

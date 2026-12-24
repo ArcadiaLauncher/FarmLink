@@ -46,15 +46,16 @@ def no_protected_game():
             raise SystemExit(f"{name} is open. Close that game before testing.")
 
 
-def build(project):
-    """Build one project and return the folder with its files."""
+def build(project, version=None, to=None):
+    """Build one project and return the folder with its files. The tests can ask for another version, in a folder of its own."""
     env = os.environ | {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
     folder = ROOT / "src" / project
-    result = subprocess.run([MACHINE["dotnet"], "build", str(folder), "-c", "Release", "-v", "quiet", "--disable-build-servers", f"-p:GamePath={GAME}"],
+    result = subprocess.run([MACHINE["dotnet"], "build", str(folder), "-c", "Release", "-v", "quiet", "--disable-build-servers", f"-p:GamePath={GAME}",
+                             *([f"-p:Version={version}", f"-p:OutputPath={to}{os.sep}", f"-p:IntermediateOutputPath={to}-parts{os.sep}"] if to else [])],
                             env=env, capture_output=True, text=True)
     if result.returncode:
         raise SystemExit("\n".join(sorted(set(line for line in result.stdout.splitlines() if "error" in line))) or result.stdout + result.stderr)
-    return folder / "bin" / "Release"
+    return Path(to) if to else folder / "bin" / "Release"
 
 
 def deploy(project, mods_folder):

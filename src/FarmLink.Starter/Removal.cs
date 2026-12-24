@@ -16,13 +16,16 @@ namespace FarmLink.Starter;
 internal static class Removal
 {
     private const string ModId = "\"FarmLink.CrossPlay\"";
-    private static readonly string[] Always = ["FarmLink.old.exe", "game-stays-closed.txt", "friends-from-outside.txt", "page-warning-seen.txt"], WithTheMod = ["FarmLink.dll", "FarmLink.pdb", "config.json", "manifest.json"];
+    private static readonly string[] Always = ["FarmLink.old.exe", "game-stays-closed.txt", "friends-from-outside.txt", "page-warning-seen.txt", "no-updates.txt", .. Updater.Leftovers], WithTheMod = ["FarmLink.dll", "FarmLink.pdb", "config.json", "manifest.json"];
 
     private static string Home => AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     private static string Exe => Assembly.GetExecutingAssembly().Location;
 
     /// <summary>The friend's own game settings, and SMAPI's folder with FarmLink's log. The tests use a folder of their own.</summary>
     private static string GameData => StreamSetup.IsTest ? Path.Combine(StreamSetup.Folder, "game data") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "StardewValley");
+
+    /// <summary>Whether this program is in the mod's own folder, and not in another one such as Downloads.</summary>
+    public static bool IsModFolder => Path.Combine(Home, "manifest.json") is var manifest && File.Exists(manifest) && File.ReadAllText(manifest).Contains(ModId);
 
     // ----- Windows' list of apps
 
@@ -92,9 +95,7 @@ internal static class Removal
 
         if (new[] { "web-server.exe", "cloudflared.exe", @"server\invite-key.txt" }.Any(name => File.Exists(Path.Combine(PhonePlay.Folder, name))))
             DeleteFolder(PhonePlay.Folder);
-        string manifest = Path.Combine(Home, "manifest.json");
-        bool isMod = File.Exists(manifest) && File.ReadAllText(manifest).Contains(ModId);
-        foreach (string name in isMod ? Always.Concat(WithTheMod) : Always)
+        foreach (string name in IsModFolder ? Always.Concat(WithTheMod).ToArray() : Always)
             Try(() => File.Delete(Path.Combine(Home, name)));
     }
 
