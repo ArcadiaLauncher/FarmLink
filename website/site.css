@@ -26,10 +26,13 @@ a:hover { color: #b3202e; }
 
 /* ---------- the four seasons: site.js puts one of these classes on the page */
 
-:root, .spring { --farm: url(/img/farm-spring.png); --heaven: url(/img/sky-spring.png); --air: url(/img/air-spring.png); --soil: url(/img/soil-spring.png); --edge: url(/img/edge-spring.png); --zenith: #3a7fd0; --earth: #8a4a1e; --icon: url(/img/season-spring.png); }
-.summer { --farm: url(/img/farm-summer.png); --heaven: url(/img/sky-summer.png); --air: url(/img/air-summer.png); --soil: url(/img/soil-summer.png); --edge: url(/img/edge-summer.png); --zenith: #1f74d4; --earth: #824418; --icon: url(/img/season-summer.png); }
-.fall { --farm: url(/img/farm-fall.png); --heaven: url(/img/sky-fall.png); --air: url(/img/air-fall.png); --soil: url(/img/soil-fall.png); --edge: url(/img/edge-fall.png); --zenith: #5b74b8; --earth: #7a3a22; --icon: url(/img/season-fall.png); }
-.winter { --farm: url(/img/farm-winter.png); --heaven: url(/img/sky-winter.png); --air: url(/img/air-winter.png); --soil: url(/img/soil-winter.png); --edge: url(/img/edge-winter.png); --zenith: #4a78b8; --earth: #8fb8dc; --icon: url(/img/season-winter.png); }
+:root { --farm: none; } /* until the season is known, so that nobody downloads two farms */
+@media (scripting: none) { :root { --farm: url(/img/farm-spring.webp); } }
+.spring { --farm: url(/img/farm-spring.webp); }
+:root, .spring { --heaven: url(/img/sky-spring.png); --air: url(/img/air-spring.png); --soil: url(/img/soil-spring.png); --edge: url(/img/edge-spring.png); --zenith: #3a7fd0; --earth: #8a4a1e; --icon: url(/img/season-spring.png); }
+.summer { --farm: url(/img/farm-summer.webp); --heaven: url(/img/sky-summer.png); --air: url(/img/air-summer.png); --soil: url(/img/soil-summer.png); --edge: url(/img/edge-summer.png); --zenith: #1f74d4; --earth: #824418; --icon: url(/img/season-summer.png); }
+.fall { --farm: url(/img/farm-fall.webp); --heaven: url(/img/sky-fall.png); --air: url(/img/air-fall.png); --soil: url(/img/soil-fall.png); --edge: url(/img/edge-fall.png); --zenith: #5b74b8; --earth: #7a3a22; --icon: url(/img/season-fall.png); }
+.winter { --farm: url(/img/farm-winter.webp); --heaven: url(/img/sky-winter.png); --air: url(/img/air-winter.png); --soil: url(/img/soil-winter.png); --edge: url(/img/edge-winter.png); --zenith: #4a78b8; --earth: #8fb8dc; --icon: url(/img/season-winter.png); }
 
 /* ---------- the farm at the top: a picture of 640 x 272, everything on it is placed with --x and --y */
 

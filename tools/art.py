@@ -24,10 +24,13 @@ def rgb(color, alpha=255):
     return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)) + (alpha,)
 
 
+LOSSLESS = {"lossless": True, "quality": 100, "method": 6}  # for the website's biggest pictures: WebP needs less than half of the space
+
+
 def save(picture, path):
     """With at most 256 colours a picture needs a quarter of the space, and looks the same."""
     few = picture.quantize(256, method=Image.Quantize.FASTOCTREE) if picture.getcolors(256) is None else picture
-    few.save(path, optimize=True)
+    few.save(path, **(LOSSLESS if path.suffix == ".webp" else {"optimize": True}))
 
 
 def new(width, height):
@@ -669,7 +672,7 @@ def main():
     unused = {"mark", "mailbox"}  # only parts of other pictures
     for name, picture in pictures.items():
         if name not in unused:
-            save(picture, IMG / f"{name}.png")
+            save(picture, IMG / (f"{name}.webp" if name.removeprefix("farm-") in farms else f"{name}.png"))
 
     left, top, tall = 134, scene.SKY - 60, 132  # the piece of the farm at the top of the app
     for season, (picture, lights) in farms.items():

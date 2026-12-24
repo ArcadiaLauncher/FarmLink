@@ -102,3 +102,9 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 **Context:** People stream or share their screen while they set this up. A switch for a streamer mode is easily forgotten.
 **Decision:** There is no switch. The internet address is never on the screen, only in the clipboard. Windows with the home address or the phone's code are left out of every screenshot and recording (`WDA_EXCLUDEFROMCAPTURE`).
 **Consequences:** On Windows before version 2004 this doesn't work, so the app asks first. Whoever helps over a shared screen can't see these windows either.
+
+## D-018: The website costs as little as possible (2026-12-23)
+**Status:** accepted
+**Context:** Vercel's free plan pauses a website that goes over its limits, 1,000,000 requests or 100 GB in a month. A first visit took about 50 requests, nearly all for tiny pictures.
+**Decision:** A small script without dependencies packs the website: about 5 requests and 60 KB for a first visit, and browsers keep the files for a year. The rules in `vercel.json` refuse unknown addresses, known scrapers and attack tools, other methods than GET and HEAD, and other websites that embed our files. Vercel doesn't count refused requests.
+**Consequences:** A program that pretends to be a browser still gets in. Against that, only the firewall in Vercel's dashboard helps (bot protection, a limit per visitor, attack mode), and these can't be set from the repository. A change to the page reaches a returning visitor after up to 10 minutes.

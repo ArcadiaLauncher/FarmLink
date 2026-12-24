@@ -1,6 +1,6 @@
 """A phone for the tests: Microsoft Edge without a window, with a small screen and several fingers.
 
-Started by itself, it makes the website's picture of the touch controls: website/img/touch.png"""
+Started by itself, it makes the website's picture of the touch controls: website/img/touch.webp"""
 import base64
 import itertools
 import json
@@ -130,6 +130,7 @@ class Phone:
 
 def picture_for_website():
     """The real touch controls in front of FarmLink's own farm, because nothing from the game belongs on the website."""
+    from PIL import Image
     root = Path(__file__).resolve().parent.parent
     folder = Path(tempfile.mkdtemp(prefix="farmlink-look-"))
     shutil.copytree(root / "phone" / "img", folder / "farmlink")
@@ -146,7 +147,8 @@ def picture_for_website():
         phone.down(1, 118, 270)
         phone.move(1, 150, 250)
         time.sleep(0.3)
-        phone.picture(root / "website" / "img" / "touch.png")
+        phone.picture(folder / "touch.png")
+        Image.open(folder / "touch.png").convert("RGB").save(root / "website" / "img" / "touch.webp", lossless=True, quality=100, method=6)
     finally:
         phone.close()
         shutil.rmtree(folder, ignore_errors=True)

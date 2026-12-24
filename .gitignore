@@ -5,3 +5,4 @@ downloads/
 tools/machine.json
 __pycache__/
 .vercel/
+site/

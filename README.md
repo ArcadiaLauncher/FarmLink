@@ -92,6 +92,6 @@ Building uses the files that come with the game and with Windows, and downloads 
 - `src/FarmLink.Starter/` the app. It also starts the copies without SMAPI's black window, sets up Sunshine, keeps the host's sound output, and covers the friend's screen until the game is there.
 - `src/FarmLink.TestDriver/` a second mod that lets the tests control a copy. Never install it.
 - `phone/` the start page and the touch controls for a phone's browser. The app contains them.
-- `website/` the website, plain files without a build step
+- `website/` the website. `node tools/site.mjs` packs it into a few files, and Vercel publishes those
 - `tools/` build and test scripts, and the scripts that draw the pictures and the font
 - `docs/decisions.md` why it works this way, `docs/known-issues.md` what doesn't yet, `docs/streaming.md` how the stream works
