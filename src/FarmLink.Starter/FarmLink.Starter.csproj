@@ -7,7 +7,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>FarmLink</AssemblyName>
     <RootNamespace>FarmLink.Starter</RootNamespace>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <ApplicationIcon>FarmLink.ico</ApplicationIcon>
     <LangVersion>12</LangVersion>
     <Nullable>enable</Nullable>

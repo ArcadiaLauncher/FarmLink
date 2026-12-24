@@ -41,7 +41,22 @@ internal static class PadFilter
     {
         if (Outdated)
             FindMySlots();
-        index = index >= 0 && index < MySlots.Count ? MySlots[index] : -1;
+        if (Role == Role.Friend)
+            index = index == 0 ? FriendsSlot() : -1;
+        else
+            index = index >= 0 && index < MySlots.Count ? MySlots[index] : -1;
+    }
+
+    /// <summary>The friend has one controller. SDL sometimes lists it twice when it's plugged in, and one of the two never moves, so follow the one that does.</summary>
+    private static int FriendsSlot()
+    {
+        if (MySlots.Count > 1 && !Sdl.IsUsed(DeviceOf(Gamepads[MySlots[0]]!)))
+        {
+            int used = MySlots.FindIndex(slot => Sdl.IsUsed(DeviceOf(Gamepads[slot]!)));
+            if (used > 0)
+                (MySlots[0], MySlots[used]) = (MySlots[used], MySlots[0]);
+        }
+        return MySlots.Count > 0 ? MySlots[0] : -1;
     }
 
     private static void FindMySlots()

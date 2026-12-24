@@ -171,6 +171,17 @@ def test_controllers():
     moved = push(host, friend, leftx=-1)
     check("and it works again when it comes back", moved == {"host": False, "friend": True}, moved)
 
+    for copy in (host, friend):
+        copy.ask("plug", STREAM, pad="double")  # SDL sometimes lists one controller twice, and only one of the two moves
+    time.sleep(0.3)
+    counts = friend.state()["pads"]
+    moved = [push(host, friend, pad=name, leftx=way)["friend"] for name, way in (("double", 1), ("stream", -1), ("double", 1))]
+    check("a controller that is listed twice counts once, and the one that moves is used", counts == 1 and all(moved), f"{counts}, {moved}")
+    for copy in (host, friend):
+        copy.ask("unplug", pad="double")
+    time.sleep(0.3)
+    check("also when the double goes away", push(host, friend, leftx=-1)["friend"])
+
     before = host.state()["rumbles"], friend.state()["rumbles"]
     for copy in (host, friend):
         copy.ask("rumble")

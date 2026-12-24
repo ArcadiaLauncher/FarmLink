@@ -33,6 +33,12 @@ internal static class Sdl
     [DllImport(Library, EntryPoint = "SDL_GameControllerGetJoystick", CallingConvention = C)]
     public static extern IntPtr JoystickOf(IntPtr controller);
 
+    [DllImport(Library, EntryPoint = "SDL_GameControllerGetAxis", CallingConvention = C)]
+    private static extern short AxisOf(IntPtr controller, int axis);
+
+    [DllImport(Library, EntryPoint = "SDL_GameControllerGetButton", CallingConvention = C)]
+    private static extern byte ButtonOf(IntPtr controller, int button);
+
     [DllImport(Library, EntryPoint = "SDL_JoystickGetVendor", CallingConvention = C)]
     public static extern ushort Vendor(IntPtr joystick);
 
@@ -47,6 +53,18 @@ internal static class Sdl
 
     [DllImport(Library, EntryPoint = "SDL_GetWindowWMInfo", CallingConvention = C)]
     private static extern int GetWindowInfo(IntPtr window, byte[] info);
+
+    /// <summary>Whether somebody holds a button, a trigger or a stick right now. Sticks at rest are never exactly in the middle.</summary>
+    public static bool IsUsed(IntPtr controller)
+    {
+        for (int button = 0; button < 15; button++)
+            if (ButtonOf(controller, button) != 0)
+                return true;
+        for (int axis = 0; axis < 6; axis++)
+            if (Math.Abs((int)AxisOf(controller, axis)) > 6000)
+                return true;
+        return false;
+    }
 
     public static string NameOf(IntPtr joystick) => Marshal.PtrToStringUTF8(JoystickName(joystick)) ?? "unnamed controller";
 

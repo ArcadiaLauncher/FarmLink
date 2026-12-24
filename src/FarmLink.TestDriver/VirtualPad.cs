@@ -54,7 +54,8 @@ internal sealed class VirtualPad
     [DllImport(Library, EntryPoint = "SDL_GetError", CallingConvention = C)]
     private static extern IntPtr GetError();
 
-    private readonly RumbleCallback onRumble; // kept here so it isn't cleaned up while SDL holds it
+    private static readonly List<RumbleCallback> InUse = new(); // kept for good: SDL may still call one after its controller is gone, and calling a cleaned up one crashes the game
+    private readonly RumbleCallback onRumble;
     private readonly IntPtr joystick;
     private readonly int instance;
 
@@ -69,6 +70,7 @@ internal sealed class VirtualPad
                 this.Rumbles++;
             return 0;
         };
+        InUse.Add(this.onRumble);
         Description description = new()
         {
             Version = 1,

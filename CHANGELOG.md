@@ -3,6 +3,10 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+### Fixed
+- Sometimes your friend's farmer didn't react to the controller or the phone after connecting, because the game saw one controller twice and listened to the one that never moved. It now follows the one that moves.
+
 ## [0.7.0] - 2026-12-23
 ### Added
 - "Remove" takes FarmLink off the PC again, with its icons, its firewall rules and its settings in Sunshine. FarmLink is also in Windows' list of apps now. Your farms stay.
