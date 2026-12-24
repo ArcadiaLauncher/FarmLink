@@ -17,6 +17,7 @@ Stardew Valley 1.6.15 (.NET 6, MonoGame DesktopGL, SDL 2.30.9), SMAPI 4.5.2, Har
 - Look around by hand: `python tools/game.py prepare`, then `start host`, `start friend`, `friend state`, `friend tap a`, `stop`.
 
 ## Rules
+- Everything that FarmLink puts on a PC must go again: add new files, icons and settings to `Removal.cs` and to the test `remove`.
 - One change to the game per file in `src/FarmLink/Patches/`, with the reason in its summary.
 - FarmLink must do nothing when the game is started without its switches.
 - The friend's copy closes if a patch fails. A half-separated copy could move the host's mouse.

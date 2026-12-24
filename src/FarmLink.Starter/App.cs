@@ -20,13 +20,13 @@ namespace FarmLink.Starter;
 internal sealed class App : Form
 {
     private const string Guide = "https://farmlinkstardew.vercel.app", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin";
-    private const string Later = "Comes after the step above.", OpenAgain = "FarmLink.OpenAgain";
+    private const string Later = "Comes after the step above.", OpenAgain = "FarmLink.OpenAgain", AskRemove = "FarmLink.Remove";
     private const int PagePort = 47990, PageWidth = 368, PageHeight = 392, Ground = 124, RowTop = 126, RowHeight = 27, Rows = 7, NoteTop = 321;
     private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["home", "screens", "router", "key", "pad", "phone", "letter"];
-    private static readonly int ShownAgain = RegisterWindowMessage(OpenAgain);
+    private static readonly int ShownAgain = RegisterWindowMessage(OpenAgain), AskedToRemove = RegisterWindowMessage(AskRemove);
     private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60);
 
-    private static readonly string Title = StreamSetup.IsTest ? "FarmLink (test)" : "FarmLink"; // a test leaves the window of the real one alone
+    public static readonly string Title = StreamSetup.IsTest ? "FarmLink (test)" : "FarmLink"; // a test leaves the window of the real one alone
 
     private readonly int unit;
     private readonly Dictionary<string, Bitmap> pictures = new[] { "logo", "slot", "frame", "note", "tick", "farm-lit" }.Concat(RowPictures).Concat(new[] { "farm-", "soil-", "edge-" }.Select(kind => kind + Season)).ToDictionary(name => name, name => Resources.Picture(name + ".png"));
@@ -37,7 +37,7 @@ internal sealed class App : Form
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private Row[] rows = [];
     private string busy = "", address = "";
-    private bool isLooking, wasJustOpened = true;
+    private bool isLooking, isRemoving, wasJustOpened = true;
     private DateTime hideAt; // until then, the address is on the screen
 
     /// <summary>One thing that has to be ready.</summary>
@@ -58,7 +58,8 @@ internal sealed class App : Form
 
     private static string Season => Seasons[DateTime.Now.Month % 12 / 3];
 
-    public static void Run()
+    /// <summary>Open the window, or only the question whether FarmLink should be removed.</summary>
+    public static void Run(bool remove)
     {
         using Mutex only = new(true, @"Local\" + Title, out bool isFirst);
         if (!isFirst)
@@ -66,20 +67,27 @@ internal sealed class App : Form
             IntPtr open = FindWindow(null, Title);
             ShowWindow(open, 9); // SW_RESTORE
             SetForegroundWindow(open);
-            PostMessage(open, ShownAgain, IntPtr.Zero, IntPtr.Zero);
+            PostMessage(open, remove ? AskedToRemove : ShownAgain, IntPtr.Zero, IntPtr.Zero);
             return;
         }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
-        Application.Run(new App());
+        Application.Run(remove ? new RemoveWindow(ChooseUnit()) { ShowInTaskbar = true, StartPosition = FormStartPosition.CenterScreen } : new App());
+    }
+
+    private static int ChooseUnit()
+    {
+        int unit;
+        using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero))
+            unit = Math.Max(2, (int)Math.Round(2 * screen.DpiX / 96));
+        while (unit > 1 && PageHeight * unit > Screen.PrimaryScreen.WorkingArea.Height - 40)
+            unit--;
+        return unit;
     }
 
     private App()
     {
-        using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero))
-            this.unit = Math.Max(2, (int)Math.Round(2 * screen.DpiX / 96));
-        while (this.unit > 1 && PageHeight * this.unit > Screen.PrimaryScreen.WorkingArea.Height - 40)
-            this.unit--;
+        this.unit = ChooseUnit();
         this.text = Resources.PixelFont(10 * this.unit);
         this.bold = Resources.PixelFont(10 * this.unit, FontStyle.Bold);
 
@@ -104,7 +112,8 @@ internal sealed class App : Form
         this.page = this.AddButton("Stream page", 8, 343, 80, 19, () => this.OpenPage(SettingsPage));
         this.shortcut = this.AddButton("Add to desktop", 8, 367, 80, 19, () => Shortcuts.Add(Shortcuts.Desktop));
         this.site = this.AddButton("Website", 280, 343, 80, 19, () => Open(Guide));
-        this.help = this.AddButton("Help", 280, 367, 80, 19, () => Open(Guide + "/#help"));
+        this.help = this.AddButton("Help", 280, 367, 33, 19, () => Open(Guide + "/#help"));
+        this.AddButton("Remove", 316, 367, 44, 19, this.Remove).AccessibleName = "Remove FarmLink from this PC";
         this.show = this.AddButton("Show", 243, NoteTop + 1, 48, 14, this.ShowAddress);
         this.show.Visible = false;
         this.starts = new(this.unit) { Text = "Open the game with FarmLink", Font = this.text, Checked = !File.Exists(StaysClosed), Bounds = new(96 * this.unit, 370 * this.unit, 176 * this.unit, 17 * this.unit) };
@@ -123,15 +132,13 @@ internal sealed class App : Form
         this.Shown += (_, _) => this.Look();
         this.timer.Start();
         Outside.Start();
-        if (!StreamSetup.IsTest)
+        try
         {
-            try
-            {
-                if (!Shortcuts.IsRight(Shortcuts.StartMenu))
-                    Shortcuts.Add(Shortcuts.StartMenu); // so that the search in the taskbar finds FarmLink
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or System.Reflection.TargetInvocationException) { } // everything else works without it
+            if (!Shortcuts.IsRight(Shortcuts.StartMenu))
+                Shortcuts.Add(Shortcuts.StartMenu); // so that the search in the taskbar finds FarmLink
+            Removal.AddToWindowsList();
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or System.Reflection.TargetInvocationException or System.Security.SecurityException) { } // everything else works without it
     }
 
     /// <summary>A second click on FarmLink's icon only shows this window again, and counts as opening it.</summary>
@@ -142,6 +149,8 @@ internal sealed class App : Form
             this.wasJustOpened = true;
             this.Look();
         }
+        if (m.Msg == AskedToRemove)
+            this.BeginInvoke((Action)this.Remove);
         base.WndProc(ref m);
     }
 
@@ -164,7 +173,7 @@ internal sealed class App : Form
 
     private async void Look()
     {
-        if (this.isLooking || this.WindowState == FormWindowState.Minimized)
+        if (this.isLooking || this.isRemoving || this.WindowState == FormWindowState.Minimized)
             return;
         this.isLooking = true;
         try
@@ -291,6 +300,21 @@ internal sealed class App : Form
             if (result != 0)
                 this.Say("The setup didn't work.\n\n" + StreamSetup.LastNote);
         });
+    }
+
+    /// <summary>Ask, take FarmLink off this PC and close.</summary>
+    private void Remove()
+    {
+        if (this.isRemoving || this.busy != "")
+            return;
+        this.isRemoving = true;
+        using (RemoveWindow window = new(this.unit))
+            if (window.ShowDialog(this) == DialogResult.OK)
+            {
+                this.Close();
+                return;
+            }
+        this.isRemoving = false;
     }
 
     private void TurnOnOutside()

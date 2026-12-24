@@ -1,7 +1,7 @@
 {
   "Name": "FarmLink",
   "Author": "FarmLink",
-  "Version": "0.6.0",
+  "Version": "0.7.0",
   "Description": "Runs a second copy of the game that a friend plays from their Xbox by streaming, on the same farm.",
   "UniqueID": "FarmLink.CrossPlay",
   "EntryDll": "FarmLink.dll",

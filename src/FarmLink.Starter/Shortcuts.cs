@@ -8,10 +8,13 @@ namespace FarmLink.Starter;
 /// <summary>FarmLink's icons on the desktop and in the Start menu.</summary>
 internal static class Shortcuts
 {
-    public static string Desktop => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "FarmLink.lnk");
+    public static string Desktop => Path.Combine(Place(Environment.SpecialFolder.DesktopDirectory), "FarmLink.lnk");
 
     /// <summary>The search in the taskbar looks for the start of each word, so the name has it both as one word and as two.</summary>
-    public static string StartMenu => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "FarmLink (Farm Link).lnk");
+    public static string StartMenu => Path.Combine(Place(Environment.SpecialFolder.Programs), "FarmLink (Farm Link).lnk");
+
+    /// <summary>The tests keep their icons in a folder of their own.</summary>
+    private static string Place(Environment.SpecialFolder folder) => StreamSetup.IsTest ? StreamSetup.Folder : Environment.GetFolderPath(folder);
 
     public static void Add(string file)
     {

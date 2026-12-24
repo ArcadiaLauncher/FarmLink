@@ -6,7 +6,7 @@ Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs 
 
 **[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. **[The website](https://farmlinkstardew.vercel.app)** has the steps for the PC and for the Xbox.
 
-**Status:** 0.6.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Status:** 0.7.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
 **Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
 
 FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.
@@ -51,6 +51,10 @@ The row "Friend in another house" is off until you turn it on. Then, while FarmL
 - **Phone:** "Copy link" copies an encrypted link (https) that doesn't contain your address. It's made by [cloudflared](https://github.com/cloudflare/cloudflared) 2026.12.2 (Apache-2.0, by Cloudflare), which FarmLink downloads after asking you. [Cloudflare's terms](https://www.cloudflare.com/website-terms/) apply. The page travels through Cloudflare; the picture goes straight from your PC to the phone, and through Cloudflare only if nothing else works. The link is new each time FarmLink is opened, and Cloudflare promises no uptime for such links.
 
 Every new device also needs a PIN that you type on the PC. FarmLink never shows your internet address, and windows with your home address are left out of screenshots and streams (Windows 10 version 2004 or newer). To make the connection, your friend's device does learn your address, as with most games without a server of their own.
+
+## Remove it
+
+Click "Remove" at the bottom right of FarmLink, or choose FarmLink in Windows' list of apps. It takes away the mod, the app, its icons, the phone part, its firewall rules and the settings of your friend's game, and gives Sunshine back the settings from before. Your farms stay, and so does every file that isn't FarmLink's. Sunshine and ViGEmBus are programs of their own; a tick in the window opens Windows' list, where you can remove them too.
 
 ## Settings
 

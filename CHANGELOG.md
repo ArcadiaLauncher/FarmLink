@@ -3,6 +3,10 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+### Added
+- "Remove" takes FarmLink off the PC again, with its icons, its firewall rules and its settings in Sunshine. FarmLink is also in Windows' list of apps now. Your farms stay.
+
 ## [0.6.0] - 2026-12-23
 ### Added
 - Your friend can play from another house, on an Xbox or on a phone. One click turns it on, and "Invite" copies what to send. FarmLink opens the way in the router by itself while it is open, and closes it again. Only if a router doesn't allow that, FarmLink shows the steps to do it by hand.

@@ -28,6 +28,8 @@ internal static class PhonePlay
     private static Process? server;
     private static string current = "";
     private static readonly Stopwatch sinceStart = new();
+    private static readonly object Starting = new();
+    private static bool isOver;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] private static extern string SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid folder, uint flags, IntPtr token);
 
@@ -152,15 +154,25 @@ internal static class PhonePlay
                 return true;
             try
             {
-                object policy = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2")!)!;
-                object rules = Get(policy, "Rules")!;
-                bool Has(string name, string program) => rules.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, rules, [name]) is { } rule
-                    && string.Equals((string?)Get(rule, "ApplicationName"), program, StringComparison.OrdinalIgnoreCase);
-                isAllowed = Has(PageRule, Myself) && Has(PictureRule, Exe);
+                isAllowed = HasRule(PageRule, Myself) && HasRule(PictureRule, Exe);
             }
-            catch (Exception ex) when (ex is TargetInvocationException or COMException or IOException or UnauthorizedAccessException) { } // there is no such rule
+            catch (COMException) { } // Windows' firewall doesn't answer
             return isAllowed;
         }
+    }
+
+    /// <summary>Whether there is anything in Windows' firewall to take away again.</summary>
+    public static bool HasRules => !StreamSetup.IsTest && (HasRule(PageRule, Myself) || HasRule(PictureRule, Exe));
+
+    private static bool HasRule(string name, string program)
+    {
+        try
+        {
+            object rules = Get(Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2")!)!, "Rules")!;
+            return rules.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, rules, [name]) is { } rule
+                && string.Equals((string?)Get(rule, "ApplicationName"), program, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is TargetInvocationException or COMException or IOException or UnauthorizedAccessException) { return false; } // there is no such rule
     }
 
     private static object? Get(object from, string name) => from.GetType().InvokeMember(name, BindingFlags.GetProperty, null, from, null);
@@ -170,12 +182,20 @@ internal static class PhonePlay
     /// <summary>Let devices in the same home network open the page. The picture's ports are only open during a game and only answer the phone that opened the page. Needs administrator rights.</summary>
     public static int Allow()
     {
+        Forget();
+        return Firewall($"add rule name=\"{PageRule}\" dir=in action=allow program=\"{Myself}\" protocol=tcp profile=any remoteip=localsubnet")
+            + Firewall($"add rule name=\"{PictureRule}\" dir=in action=allow program=\"{Exe}\" protocol=udp profile=any");
+    }
+
+    /// <summary>Take FarmLink's rules out of Windows' firewall. Needs administrator rights.</summary>
+    public static void Forget()
+    {
+        if (StreamSetup.IsTest)
+            return;
         foreach (string name in new[] { PageRule, PictureRule })
             Firewall($"delete rule name=\"{name}\"");
         foreach (string program in new[] { Myself, Exe })
             Firewall($"delete rule name=all program=\"{program}\""); // Windows adds a rule that blocks it if somebody once said no
-        return Firewall($"add rule name=\"{PageRule}\" dir=in action=allow program=\"{Myself}\" protocol=tcp profile=any remoteip=localsubnet")
-            + Firewall($"add rule name=\"{PictureRule}\" dir=in action=allow program=\"{Exe}\" protocol=udp profile=any");
     }
 
     private static int Firewall(string what)
@@ -189,6 +209,26 @@ internal static class PhonePlay
 
     /// <summary>Start it if it isn't running, and again when its settings have to change, but not while somebody plays. Windows ends it together with this program, even after a crash.</summary>
     public static void Start(bool friendPlays)
+    {
+        lock (Starting)
+            if (!isOver)
+                Keep(friendPlays);
+    }
+
+    /// <summary>End it for good, because FarmLink is being removed.</summary>
+    public static void Stop()
+    {
+        lock (Starting)
+        {
+            isOver = true;
+            if (!IsRunning)
+                return;
+            server!.Kill();
+            server.WaitForExit();
+        }
+    }
+
+    private static void Keep(bool friendPlays)
     {
         string wanted = WantedSettings();
         if (IsRunning)

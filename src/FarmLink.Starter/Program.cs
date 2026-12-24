@@ -20,6 +20,8 @@ namespace FarmLink.Starter;
 ///   FarmLink.exe setup     gives the streaming program its settings. Needs administrator rights.
 ///   FarmLink.exe add-phone --zip=<file>   unpacks Moonlight Web, for playing in a phone's browser.
 ///   FarmLink.exe allow-phone              lets phones at home reach it. Needs administrator rights.
+///   FarmLink.exe uninstall                asks, and then takes FarmLink off this PC. Windows' list of apps uses this.
+///   FarmLink.exe remove-setup             gives the streaming program its old settings back. Needs administrator rights.
 ///   FarmLink.exe shortcut  puts the window on the desktop and into the Start menu, where the search in the taskbar finds it.
 /// Anything after 'host' or 'friend' is passed on to the game.
 /// </remarks>
@@ -40,14 +42,19 @@ internal static class Program
             switch (role)
             {
                 case "app":
+                case "uninstall":
                     StreamSetup.UseTestFolder(args);
-                    Thread window = new(App.Run); // not on this thread, because HostSound can't work next to a window's thread
+                    Thread window = new(() => App.Run(role == "uninstall")); // not on this thread, because HostSound can't work next to a window's thread
                     window.SetApartmentState(ApartmentState.STA);
                     window.Start();
                     window.Join();
                     return 0;
                 case "setup":
                     return StreamSetup.Run(args);
+                case "remove-setup":
+                    StreamSetup.UseTestFolder(args);
+                    PhonePlay.Forget();
+                    return StreamSetup.GiveBack();
                 case "allow-phone":
                     return PhonePlay.Allow();
                 case "add-phone":
@@ -63,7 +70,7 @@ internal static class Program
                 return 0;
             }
             if (role != "host" && role != "friend")
-                throw new ArgumentException("Start this without anything, or with 'host', 'friend', 'cover', 'setup', 'add-phone', 'allow-phone' or 'shortcut'.");
+                throw new ArgumentException("Start this without anything, or with 'host', 'friend', 'cover', 'setup', 'add-phone', 'allow-phone', 'shortcut', 'uninstall' or 'remove-setup'.");
 
             StreamSetup.UseTestFolder(args);
             using StreamWatch? watch = role == "friend" ? new StreamWatch() : null;
@@ -225,6 +232,9 @@ internal static class Program
 
     /// <summary>Whether any copy of the game is open that isn't the friend's.</summary>
     public static bool IsHostPlaying => FindCopy("host") != null || IsNormalGameOpen();
+
+    /// <summary>Whether any copy is open, also the friend's. Every one of them uses the mod's files.</summary>
+    public static bool IsAnyGameOpen => FindCopy("friend") != null || IsHostPlaying;
 
     private static bool IsNormalGameOpen() =>
         CommandLines().Values.Any(line => !line.Contains("--farmlink-")) || Process.GetProcessesByName("Stardew Valley").Length > 0;

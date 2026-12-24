@@ -68,7 +68,7 @@ internal static class StreamSetup
                 throw new InvalidOperationException("Sunshine isn't installed.");
             KeepOldSettings(folder);
 
-            string poster = Path.Combine(folder, "covers", "farmlink.png"), exe = Assembly.GetExecutingAssembly().Location;
+            string poster = Poster(folder), exe = Assembly.GetExecutingAssembly().Location;
             Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
             using (Stream picture = Resources.Open("poster.png"))
             using (FileStream file = File.Create(poster))
@@ -115,6 +115,79 @@ internal static class StreamSetup
             return;
         foreach (string file in new[] { "apps.json", "sunshine.conf" }.Select(name => Path.Combine(folder, name)).Where(File.Exists))
             File.Copy(file, file + Backup, overwrite: true);
+    }
+
+    // ----- giving the settings back
+
+    /// <summary>Whether Sunshine still has anything from FarmLink.</summary>
+    public static bool IsThere => HasOurApp(Folder) || new[] { Poster(Folder), Path.Combine(Folder, "farmlink-setup.txt") }.Any(File.Exists);
+
+    private static bool HasOurApp(string folder) => IsOurs(folder, anyCopy: true);
+    private static string Poster(string folder) => Path.Combine(folder, "covers", "farmlink.png");
+
+    /// <summary>Give Sunshine the settings from before FarmLink. Games and settings that somebody added since then stay. Needs administrator rights.</summary>
+    public static int GiveBack()
+    {
+        string folder = Folder, apps = Path.Combine(folder, "apps.json"), settings = Path.Combine(folder, "sunshine.conf");
+        try
+        {
+            bool wasOurs = HasOurApp(folder);
+            if (wasOurs)
+            {
+                GiveBackApps(apps, Path.GetFullPath(Path.Combine(folder, "..", "assets", "apps.json")));
+                GiveBackSettings(settings);
+            }
+            foreach (string file in new[] { apps + Backup, settings + Backup, Poster(folder) })
+                File.Delete(file);
+            if (wasOurs && !IsTest && StateOf(Service) == ServiceControllerStatus.Running)
+                Restart();
+            File.Delete(Path.Combine(folder, "farmlink-setup.txt"));
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Note(folder, ex.Message);
+            return 1;
+        }
+    }
+
+    private static void GiveBackApps(string file, string standard)
+    {
+        JavaScriptSerializer json = new();
+        Dictionary<string, object>? Parse(string path)
+        {
+            try { return File.Exists(path) ? json.DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object> : null; }
+            catch (ArgumentException) { return null; } // it isn't complete
+        }
+        object[] Apps(Dictionary<string, object>? list) => list != null && list.TryGetValue("apps", out object apps) && apps is object[] all ? all : [];
+        string? Name(object app) => app is Dictionary<string, object> game && game.TryGetValue("name", out object name) ? name as string : null;
+
+        string original = File.Exists(file + Backup) ? file + Backup : standard;
+        Dictionary<string, object>? now = Parse(file), before = Parse(file + Backup);
+        object[] added = Apps(now).Where(app => !json.Serialize(app).Contains("FarmLink.exe") && !Apps(before).Any(old => Name(old) == Name(app))).ToArray();
+        if (added.Length > 0)
+        {
+            Dictionary<string, object> list = before ?? now!;
+            list["apps"] = Apps(before).Concat(added).ToArray();
+            File.WriteAllText(file, json.Serialize(list), NoMark);
+        }
+        else if (File.Exists(original))
+            File.Copy(original, file, overwrite: true);
+        else
+            File.Delete(file); // Sunshine makes a new one
+    }
+
+    private static void GiveBackSettings(string file)
+    {
+        static string Key(string line) => line.Split('=')[0].Trim();
+        static string[] Lines(string path) => File.Exists(path) ? File.ReadAllLines(path).Where(line => line.Trim() != "").ToArray() : [];
+        HashSet<string> ours = [.. Resources.Text("sunshine.conf").Split('\n').Select(line => line.Trim()), $"audio_sink = {SteamSpeakers}", "virtual_sink = none", "install_steam_audio_drivers = disabled", "install_steam_audio_drivers = enabled"];
+
+        string[] changed = Lines(file).Where(line => !ours.Contains(line.Trim()) && Key(line) != "output_name").ToArray();
+        if (changed.Length == 0 && File.Exists(file + Backup))
+            File.Copy(file + Backup, file, overwrite: true);
+        else
+            File.WriteAllLines(file, Lines(file + Backup).Where(old => !changed.Any(line => Key(line) == Key(old))).Concat(changed), NoMark);
     }
 
     private static bool IsOurs(string folder, bool anyCopy = false) =>

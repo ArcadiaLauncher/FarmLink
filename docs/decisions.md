@@ -108,3 +108,9 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 **Context:** Vercel's free plan pauses a website that goes over its limits, 1,000,000 requests or 100 GB in a month. A first visit took about 50 requests, nearly all for tiny pictures.
 **Decision:** A small script without dependencies packs the website: about 5 requests and 60 KB for a first visit, and browsers keep the files for a year. The rules in `vercel.json` refuse unknown addresses, known scrapers and attack tools, other methods than GET and HEAD, and other websites that embed our files. Vercel doesn't count refused requests.
 **Consequences:** A program that pretends to be a browser still gets in. Against that, two switches in Vercel's dashboard are on since 2026-12-23: bot protection ("Challenge"), and 60 requests in 60 seconds for each IP address. They can't be set from the repository. Attack mode is there for an emergency. A change to the page reaches a returning visitor after up to 10 minutes.
+
+## D-019: FarmLink removes itself, file by file (2026-12-23)
+**Status:** accepted
+**Context:** Deleting the folder left icons, firewall rules and Sunshine's settings behind. Without FarmLink, Sunshine then offered a game that couldn't start.
+**Decision:** `Removal.cs` does it, from the app's window or from Windows' list of apps (`uninstall`, written at every start for this user only). What needs Windows' permission comes first, so a "No" changes nothing. It only deletes files that it knows by name, because `FarmLink.exe` may be in a folder with other things, such as Downloads. Sunshine gets its old settings back, together with games and settings that were added later. Sunshine and ViGEmBus stay, because other programs may use them; the window can open Windows' list for them.
+**Consequences:** A new file that FarmLink writes must be added to `Removal.cs` and to the test `remove`. Whoever only deletes the folder still leaves the rest behind.

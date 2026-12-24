@@ -20,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import winreg
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -447,7 +448,7 @@ def test_comeback():
     check("ending the game in Moonlight takes the friend out of the farm in time", closed - asked < 9, f"closed after {closed - asked:.1f} s, gone for the host after {time.monotonic() - asked:.1f} s")
 
 
-def message_box(process, timeout=20):
+def message_box(process, timeout=20, title="FarmLink"):
     """Wait for a message from this program. Returns its text and closes it."""
     user, deadline = ctypes.WinDLL("user32"), time.monotonic() + timeout
     user.FindWindowExW.restype = user.GetDlgItem.restype = ctypes.c_void_p
@@ -456,7 +457,7 @@ def message_box(process, timeout=20):
     user.GetWindowTextW.argtypes, user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int], [ctypes.c_void_p, ctypes.c_void_p]
     while time.monotonic() < deadline:
         window = None
-        while window := user.FindWindowExW(None, window, "#32770", "FarmLink"):
+        while window := user.FindWindowExW(None, window, "#32770", title):
             owner, text = ctypes.c_ulong(), ctypes.create_unicode_buffer(1000)
             user.GetWindowThreadProcessId(window, ctypes.byref(owner))
             if owner.value == process.pid:
@@ -1117,6 +1118,130 @@ def test_app():
     check("and the app closes again", first.wait(10) == 0)
 
 
+def windows_list(name="FarmLink (test)"):
+    """What Windows' list of apps knows about it, or nothing."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{name}") as entry:
+            return {winreg.EnumValue(entry, i)[0]: winreg.EnumValue(entry, i)[1] for i in range(winreg.QueryInfoKey(entry)[1])}
+    except FileNotFoundError:
+        return None
+
+
+def test_remove():
+    """Taking FarmLink off the PC. Works on copies with folders of their own, so the real FarmLink and Sunshine stay as they are."""
+    stop_all()  # it refuses while a copy of the game is open
+    place = RUN / "remove"
+    shutil.rmtree(place, ignore_errors=True)
+    built, manifest = build("FarmLink.Starter") / "FarmLink.exe", ROOT / "src" / "FarmLink" / "manifest.json"
+    screens = [{"device_id": f"{{screen-{n}}}", "info": {"primary": n == 1}} for n in (1, 2)]
+
+    def install(name, apps=None, settings=None, is_mod=True):
+        """A FarmLink that somebody has used, with everything it leaves on a PC."""
+        home, config = place / name / "Mods" / "FarmLink", place / name / "Sunshine" / "config"
+        data = config / "game data"
+        for folder in (home / "phone" / "server", config, data / "FarmLink" / "friend", data / "ErrorLogs", data / "Saves" / "Farm_1", place / name / "Sunshine" / "assets"):
+            folder.mkdir(parents=True)
+        shutil.copy(built, app := home / "FarmLink.exe")
+        (config / "sunshine.log").write_text("Currently available display devices:\n" + json.dumps(screens, indent=2) + "\n")
+        (place / name / "Sunshine" / "assets" / "apps.json").write_text('{"apps": [{"name": "Desktop"}]}')
+        for file, text in ((config / "apps.json", apps), (config / "sunshine.conf", settings)):
+            if text is not None:
+                file.write_text(text)
+        assert subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90).returncode == 0
+        for file in ("FarmLink.dll", "config.json", "game-stays-closed.txt", "phone/web-server.exe", "phone/server/invite-key.txt"):
+            (home / file).write_text("x")
+        if is_mod:
+            shutil.copy(manifest, home)
+        else:
+            (home / "manifest.json").write_text('{"UniqueID": "Somebody.Else"}')
+        for file in (data / "FarmLink" / "friend" / "startup_preferences", data / "ErrorLogs" / "FarmLink-starter.txt", data / "ErrorLogs" / "SMAPI-latest.txt", data / "Saves" / "Farm_1" / "Farm_1"):
+            file.write_text("x")
+        return app, config
+
+    def remove(app, config, window):
+        """Click through the window that is open and return its last message."""
+        process = window if isinstance(window, subprocess.Popen) else None
+        button = soon(lambda: windows_of(process).get("Remove FarmLink"))
+        click(button.buttons["Remove"])
+        text = message_box(process, title="FarmLink (test)")
+        process.wait(20)
+        return text
+
+    def left(folder):
+        return sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
+
+    # a PC with other games in Sunshine, removed from the app's own window
+    before = '{"env": {}, "apps": [{"name": "Other game", "cmd": "other.exe"}]}', "port = 5\n"
+    app, config = install("first", *before)
+    process = subprocess.Popen([str(app), "app", f"--folder={config}"])
+    app_window(process)
+    soon(lambda: (config / "FarmLink (Farm Link).lnk").exists() and windows_list())
+    entry = windows_list() or {}
+    check("Windows' list of apps knows how to remove it", entry.get("UninstallString") == f'"{app}" uninstall', entry.get("DisplayVersion"))
+    click(soon(lambda: windows_of(process).get("FarmLink (test)")).buttons["Add to desktop"])
+    check("there is an icon on the desktop", soon(lambda: (config / "FarmLink.lnk").exists()))
+    click(windows_of(process)["FarmLink (test)"].buttons["Remove"])
+    asked = soon(lambda: windows_of(process).get("Remove FarmLink"))
+    window_picture(asked.id, RUN / "pictures" / "remove.png")
+    window_picture(windows_of(process)["FarmLink (test)"].id, RUN / "pictures" / "app.png")
+    click(asked.buttons["Keep FarmLink"])
+    check("\"Keep FarmLink\" changes nothing", soon(lambda: "Remove FarmLink" not in windows_of(process)) and process.poll() is None and (app.parent / "FarmLink.dll").exists() and "FarmLink.exe" in (config / "apps.json").read_text())
+    again = subprocess.Popen([str(app), "uninstall", f"--folder={config}"])  # as from Windows' list, while the app is open
+    check("removing it from Windows' list asks in the open window", again.wait(15) == 0 and soon(lambda: "Remove FarmLink" in windows_of(process)))
+    text = remove(app, config, process)
+    check("it says that the farms stay", "farms are still here" in text and "stayed" not in text, text)
+    check("its folder is gone", soon(lambda: not app.parent.exists(), 20) and app.parent.parent.exists(), left(app.parent.parent))
+    check("its icons and its entry in the list are gone", not list(config.glob("*.lnk")) and windows_list() is None)
+    check("Sunshine has exactly its old settings", ((config / "apps.json").read_text(), (config / "sunshine.conf").read_text()) == before and left(config) == sorted(
+        ["apps.json", "sunshine.conf", "sunshine.log", r"game data\ErrorLogs\SMAPI-latest.txt", r"game data\Saves\Farm_1\Farm_1"]), left(config))
+
+    # somebody changed Sunshine after the setup, and it's removed from Windows' list
+    app, config = install("second", *before)
+    apps = json.loads((config / "apps.json").read_text("utf-8"))
+    apps["apps"].append({"name": "New game", "cmd": "new.exe"})
+    (config / "apps.json").write_text(json.dumps(apps, indent=4))
+    with open(config / "sunshine.conf", "a") as settings:
+        settings.write("fps_cap = 30\nport = 6\n")
+    (app.parent / "my notes.txt").write_text("mine")
+    process = subprocess.Popen([str(app), "uninstall", f"--folder={config}"])
+    text = remove(app, config, process)
+    check("a file that isn't FarmLink's stays, and it says so", soon(lambda: left(app.parent) == ["my notes.txt"], 20) and "my notes.txt" in text, left(app.parent))
+    check("games that were added later stay in Sunshine", [game["name"] for game in json.loads((config / "apps.json").read_text("utf-8"))["apps"]] == ["Other game", "New game"])
+    check("and so do settings", (config / "sunshine.conf").read_text().split() == "fps_cap = 30 port = 6".split(), (config / "sunshine.conf").read_text())
+
+    # a new Sunshine without old settings, and FarmLink.exe in a folder with other things, such as Downloads
+    app, config = install("third", is_mod=False)
+    (app.parent / "phone" / "web-server.exe").unlink()
+    (app.parent / "phone" / "server" / "invite-key.txt").unlink()
+    (app.parent / "phone" / "photo.jpg").write_text("mine")
+    process = subprocess.Popen([str(app), "uninstall", f"--folder={config}"])
+    remove(app, config, process)
+    check("in a folder of somebody else, only the program goes", soon(lambda: not app.exists(), 20) and left(app.parent) == ["FarmLink.dll", "config.json", "manifest.json", r"phone\photo.jpg"], left(app.parent))
+    check("a new Sunshine gets its standard list of games", json.loads((config / "apps.json").read_text())["apps"] == [{"name": "Desktop"}] and (config / "sunshine.conf").read_text().strip() == "")
+
+    # while the game is open
+    app, config = install("fourth")
+    game = place / "game" / "StardewModdingAPI.exe"  # a harmless stand-in with the same name
+    game.parent.mkdir()
+    shutil.copy(Path(os.environ["WINDIR"]) / "System32" / "ping.exe", game)
+    playing = subprocess.Popen([str(game), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL, creationflags=0x08000000)
+    process = subprocess.Popen([str(app), "uninstall", f"--folder={config}"])
+    try:
+        click(soon(lambda: windows_of(process).get("Remove FarmLink")).buttons["Remove"])
+        text = message_box(process, title="FarmLink (test)")
+        check("while the game is open, it removes nothing", "still open" in text and (app.parent / "FarmLink.dll").exists() and "FarmLink.exe" in (config / "apps.json").read_text(), text.replace("\n", " "))
+    finally:
+        playing.kill()
+        process.kill()
+
+
+def window_picture(window, file):
+    """A picture of a window that draws itself, so that it doesn't matter what is in front of it."""
+    time.sleep(0.5)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    screen.save_window(window, file)
+
+
 def test_starter():
     """FarmLink.exe, the program behind the desktop shortcut."""
     stop_all()
@@ -1250,6 +1375,8 @@ if __name__ == "__main__":
     finally:
         if "--keep" not in sys.argv:
             stop_all()
+        if windows_list():
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\FarmLink (test)")
     failed = [what for what, ok in results if not ok]
     print(f"\n{len(results) - len(failed)} of {len(results)} checks passed in {time.monotonic() - begin:.0f} s." + "".join(f"\n  FAILED: {what}" for what in failed))
     sys.exit(bool(failed))
