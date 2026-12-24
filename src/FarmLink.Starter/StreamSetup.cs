@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -17,7 +18,8 @@ internal static class StreamSetup
 {
     public const string SteamSpeakers = "Steam Streaming Speakers"; // an output that nobody hears on the PC
     private const string Service = "SunshineService", ControllerDriver = "ViGEmBus", Backup = ".before-farmlink";
-    public const string FolderSwitch = "--folder=";
+    public const string FolderSwitch = "--folder=", PhoneName = "farmlink"; // the name of the phone's page in Sunshine's list
+    private const string NothingInstalled = "--nothing-installed"; // a test pretends that the PC is new
     private static readonly TimeSpan ServiceLimit = TimeSpan.FromSeconds(60), ScreensLimit = TimeSpan.FromSeconds(60);
     private static readonly UTF8Encoding NoMark = new(false);
 
@@ -26,6 +28,9 @@ internal static class StreamSetup
 
     public static bool IsTest { get; private set; }
 
+    /// <summary>What a test's program has to tell the ones that it starts.</summary>
+    public static string TestSwitches => IsTest ? $" \"{FolderSwitch}{Folder}\"" + (IsNew ? " " + NothingInstalled : "") : "";
+
     /// <summary>Use the folder behind --folder= instead of the real one, if there is one.</summary>
     public static void UseTestFolder(string[] args)
     {
@@ -33,8 +38,8 @@ internal static class StreamSetup
             (Folder, IsTest) = (folder.Substring(FolderSwitch.Length), true);
     }
 
-    public static bool HasSunshine => StateOf(Service) != null;
-    public static bool HasControllers => StateOf(ControllerDriver, driver: true) != null;
+    public static bool HasSunshine => IsNew ? IsPretended("Sunshine") : StateOf(Service) != null;
+    public static bool HasControllers => IsNew ? IsPretended("ViGEmBus") : StateOf(ControllerDriver, driver: true) != null;
     public static bool IsInstalled => HasSunshine && HasControllers;
     public static bool IsRunning => StateOf(Service) == ServiceControllerStatus.Running;
 
@@ -46,7 +51,10 @@ internal static class StreamSetup
     /// <summary>Whether Sunshine has settings from somebody else, which would be replaced.</summary>
     public static bool HasOtherSettings => Read(Folder, "apps.json") is { } apps && !apps.Contains("FarmLink.exe");
 
-    public static bool HasLogin => Read(Folder, "sunshine_state.json") is { } state && Regex.IsMatch(state, "\"username\"\\s*:\\s*\"[^\"]");
+    /// <summary>The user name of Sunshine's login, or nothing if there is none yet.</summary>
+    public static string LoginName => Regex.Match(Read(Folder, "sunshine_state.json") ?? "", "\"username\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value;
+
+    public static bool HasLogin => LoginName != "";
 
     /// <summary>The names of the Xboxes and phones that may connect.</summary>
     public static string[] Devices
@@ -83,6 +91,8 @@ internal static class StreamSetup
             File.WriteAllText(Path.Combine(folder, "apps.json"), apps, NoMark);
             File.WriteAllText(Path.Combine(folder, "sunshine.conf"), settings, NoMark);
 
+            if (args.FirstOrDefault(arg => arg.StartsWith(StreamLogin.PasswordSwitch)) is { } login)
+                SetLogin(login.Substring(StreamLogin.PasswordSwitch.Length));
             DateTime before = DateTime.Now;
             if (!IsTest)
                 Restart();
@@ -100,6 +110,25 @@ internal static class StreamSetup
             return 1;
         }
     }
+
+    /// <summary>Sunshine's program changes its login itself. Devices that are already connected stay.</summary>
+    private static void SetLogin(string password)
+    {
+        string program = Path.GetFullPath(Path.Combine(Folder, "..", "sunshine.exe"));
+        if (IsTest && !File.Exists(program))
+            return;
+        using (Process sunshine = Process.Start(new ProcessStartInfo(program, $"--creds {StreamLogin.User} {password}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(program) })!)
+            if (!sunshine.WaitForExit((int)ServiceLimit.TotalMilliseconds))
+                sunshine.Kill();
+        if (LoginName != StreamLogin.User)
+            throw new InvalidOperationException("Sunshine didn't take the new login. Restart the PC and try again.");
+    }
+
+    private static bool IsNew => IsTest && Environment.GetCommandLineArgs().Contains(NothingInstalled);
+    private static bool IsPretended(string program) => Directory.GetFiles(Folder, $"installed {program}*").Length > 0;
+
+    /// <summary>What a test does instead of installing a program.</summary>
+    public static void PretendInstalled(string file, string command) => File.WriteAllText(Path.Combine(Folder, "installed " + file + ".txt"), command);
 
     /// <summary>What the last setup said.</summary>
     public static string LastNote => Read(Folder, "farmlink-setup.txt")?.Trim() ?? "It didn't start.";
@@ -141,6 +170,7 @@ internal static class StreamSetup
             }
             foreach (string file in new[] { apps + Backup, settings + Backup, Poster(folder) })
                 File.Delete(file);
+            GiveBackLogin(Path.Combine(folder, "sunshine_state.json"));
             if (wasOurs && !IsTest && StateOf(Service) == ServiceControllerStatus.Running)
                 Restart();
             File.Delete(Path.Combine(folder, "farmlink-setup.txt"));
@@ -177,6 +207,18 @@ internal static class StreamSetup
             File.Copy(original, file, overwrite: true);
         else
             File.Delete(file); // Sunshine makes a new one
+    }
+
+    /// <summary>Nobody knows FarmLink's own password, so without FarmLink, Sunshine asks for a new login. Connected devices stay.</summary>
+    private static void GiveBackLogin(string file)
+    {
+        if (LoginName != StreamLogin.User)
+            return;
+        JavaScriptSerializer json = new() { MaxJsonLength = int.MaxValue };
+        Dictionary<string, object> state = (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(file));
+        foreach (string part in new[] { "username", "salt", "password" })
+            state.Remove(part);
+        File.WriteAllText(file, json.Serialize(state), NoMark);
     }
 
     private static void GiveBackSettings(string file)
@@ -225,6 +267,13 @@ internal static class StreamSetup
         service.Start();
         service.WaitForStatus(ServiceControllerStatus.Running, ServiceLimit);
     }
+
+    /// <summary>Whether Sunshine's last list of screens still has the friend's one. Null if there is no list.</summary>
+    public static bool? KnowsFriendScreen => Read(Folder, "sunshine.log") is { } log && log.LastIndexOf("Currently available display devices:", StringComparison.Ordinal) is >= 0 and int start
+        && Regex.Match(Read(Folder, "sunshine.conf") ?? "", "^output_name = (.+?)\\r?$", RegexOptions.Multiline) is { Success: true } screen ? log.IndexOf(screen.Groups[1].Value, start, StringComparison.Ordinal) >= 0 : null;
+
+    /// <summary>What turns the picture into video, such as "nvenc" or "software". Empty while Sunshine hasn't said it.</summary>
+    public static string Encoder => Regex.Matches(Read(Folder, "sunshine.log") ?? "", @"Found H\.264 encoder: \S+ \[(\w+)\]").Cast<Match>().LastOrDefault()?.Groups[1].Value ?? "";
 
     private static ServiceControllerStatus? StateOf(string name, bool driver = false)
     {

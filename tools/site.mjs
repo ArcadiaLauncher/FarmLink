@@ -31,13 +31,17 @@ function place(path) {
 const read = (name) => readFileSync(join(from, name), "utf8").replaceAll("\r\n", "\n");
 const pack = (text) => text.replace(/(?<=["(])\/(?:img|fonts)\/[\w.-]+(?=[")])/g, (path) => KEPT.includes(path) ? path : place(path));
 
-const css = publish("site.css", pack(read("site.css"))), js = publish("site.js", pack(read("site.js")));
-const page = pack(read("index.html").replace(/<link rel="preload"[^>]*>\n/, "")).replace('"/site.css"', `"${css}"`).replace('"/site.js"', `"${js}"`);
-if (!page.includes(css) || !page.includes(js)) throw new Error("The page doesn't use its stylesheet or script any more.");
-writeFileSync(join(to, "index.html"), page);
+const css = publish("site.css", pack(read("site.css"))), scripts = [];
+for (const [name, script] of [["index.html", "site.js"], ["play.html", "play.js"]]) { // play.html is the friend's page
+  const js = publish(script, pack(read(script)));
+  const page = pack(read(name).replace(/<link rel="preload"[^>]*>\n/, "")).replace('"/site.css"', `"${css}"`).replace(`"/${script}"`, `"${js}"`);
+  if (!page.includes(css) || !page.includes(js)) throw new Error(`${name} doesn't use its stylesheet or script any more.`);
+  writeFileSync(join(to, name), page);
+  scripts.push(js);
+}
 for (const path of [...KEPT, "/robots.txt"]) cpSync(join(from, path), join(to, path));
 
-for (const name of ["/index.html", css, js]) {
+for (const name of ["/index.html", "/play.html", css, ...scripts]) {
   const content = readFileSync(join(to, name));
   console.log(`${name}: ${content.length} bytes, ${brotliCompressSync(content).length} compressed`);
 }

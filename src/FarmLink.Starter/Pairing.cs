@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace FarmLink.Starter;
@@ -62,8 +64,20 @@ internal sealed class Pairing
             NetworkStream inside = server.GetStream();
             await inside.WriteAsync(question, 0, question.Length);
             byte[] piece = new byte[4096];
+            bool isTyped = false;
             for (int count; (count = await inside.ReadAsync(piece, 0, piece.Length)) > 0;)
+            {
                 this.Tell(() => this.said.Write(piece, 0, count));
+                if (!isTyped && Regex.Match(Encoding.UTF8.GetString(this.said.ToArray()), "\"Pin\"\\s*:\\s*\"(\\d{4})\"") is { Success: true } pin)
+                {
+                    isTyped = true;
+                    _ = Task.Run(() =>
+                    {
+                        try { StreamLogin.ConnectPhone(pin.Groups[1].Value); } // the invite already let this phone in, so nobody has to type its number
+                        catch (Exception ex) when (ex is WebException or IOException or InvalidOperationException) { } // then the phone shows it
+                    });
+                }
+            }
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { } // the phone's page tries again
         finally { this.Tell(() => this.isOver = true); }

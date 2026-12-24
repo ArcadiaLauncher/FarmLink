@@ -33,6 +33,7 @@ import screen
 import sound
 import stream
 from common import GAME, ROOT, avoid_faulty_processors, build
+from mailbox import TestMailbox
 from phone import Phone
 from router import OUTSIDE, TestRouter
 from game import LOGS, RUN, Copy, host_settings, is_running, only_one_script, prepare, stop_all, wait_until_closed
@@ -478,8 +479,8 @@ def test_comeback():
     check("ending the game in Moonlight takes the friend out of the farm in time", closed - asked < 9, f"closed after {closed - asked:.1f} s, gone for the host after {time.monotonic() - asked:.1f} s")
 
 
-def message_box(process, timeout=20, title="FarmLink"):
-    """Wait for a message from this program. Returns its text and closes it."""
+def message_box(process, timeout=20, title="FarmLink", yes=False):
+    """Wait for a message from this program. Returns its text and closes it, or says yes to it."""
     user, deadline = ctypes.WinDLL("user32"), time.monotonic() + timeout
     user.FindWindowExW.restype = user.GetDlgItem.restype = ctypes.c_void_p
     user.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
@@ -493,7 +494,7 @@ def message_box(process, timeout=20, title="FarmLink"):
             if owner.value == process.pid:
                 if not user.GetWindowTextW(user.GetDlgItem(window, 0xFFFF), text, 1000):
                     continue  # it's only just opening
-                user.PostMessageW(window, 0x10, 0, 0)  # WM_CLOSE
+                user.PostMessageW(window, *((0x111, 1, 0) if yes else (0x10, 0, 0)))  # the OK button, or WM_CLOSE
                 return text.value
         time.sleep(0.1)
     raise TimeoutError("FarmLink.exe showed no message.")
@@ -1018,6 +1019,15 @@ def on_screen(process):
     return {name for name, button in window.buttons.items() if ctypes.WinDLL("user32").IsWindowVisible(ctypes.c_void_p(button))} if window else set()
 
 
+def button(process, name, seconds=15):
+    """A button in FarmLink's window, as soon as it's there."""
+    return soon(lambda: getattr(windows_of(process).get("FarmLink (test)"), "buttons", {}).get(name), seconds)
+
+
+def visible_in(window):
+    return {name for name, button in window.buttons.items() if ctypes.WinDLL("user32").IsWindowVisible(ctypes.c_void_p(button))} if window else set()
+
+
 def click(button):
     ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(button), 0xF5, None, None)  # BM_CLICK
 
@@ -1055,7 +1065,7 @@ def test_pairing():
         sunshine = stream.TestStream(place / "stream")
         waiting = lambda: len(sunshine.ask("/api/pin").get("pairings", []))
         phone, page = Phone(port=9334), f"http://phone.test:18091/j/{key.read_text()}"
-        number = lambda: phone.wait("!$('pair').hidden && /^\\d{4}$/.test($('pin').textContent) && $('pin').textContent", 20)
+        number = lambda: phone.wait("!$('pair').hidden && /^\\d{4}$/.test($('pin').textContent) && $('pin').textContent", 35)
 
         phone.open(page)
         first = number()
@@ -1086,6 +1096,271 @@ def test_pairing():
             sunshine.close()
             check("the screens stay as they were", sunshine.left_screens_alone(), stream.screens())
         farmlink.kill()
+
+
+def test_pin():
+    """FarmLink's own login for Sunshine: a phone needs no number, and the one of an Xbox is typed into FarmLink. Needs no game."""
+    place, package = RUN / "pin", ROOT / "downloads" / "moonlight-web-x86_64-pc-windows-gnu.zip"
+    if not package.exists():
+        print(f"  left out: the phone's page needs {package.relative_to(ROOT)}")
+        return
+    shutil.rmtree(place, ignore_errors=True)
+    home, config, xbox = place / "Mods" / "FarmLink", place / "sunshine", place / "xbox"
+    home.mkdir(parents=True)
+    (place / "StardewModdingAPI.exe").touch()
+    app, password = home / "FarmLink.exe", secrets.token_hex(24)
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    (home / "game-stays-closed.txt").touch()
+    subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60)
+    server = home / "phone" / "server"
+    server.mkdir(exist_ok=True)
+    (server / "config.json").write_text(f'{{"bind_address": "127.0.0.1:18092", "default_http_port": {stream.PORT}}}')
+    protect = "Add-Type -A System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($env:PLAIN), $null, 'CurrentUser'))"
+    (home / "stream-login.txt").write_text(subprocess.run(["powershell", "-NoProfile", "-Command", protect], env={**os.environ, "PLAIN": password}, capture_output=True, text=True).stdout.strip())
+    sunshine = stream.TestStream(config, login=("farmlink-app", password))
+    (config / "sunshine.log").write_text("") if not (config / "sunshine.log").exists() else None
+    (config / "apps.json").write_text(json.dumps({"apps": [{"name": "Stardew Valley", "cmd": f'"{app}" friend'}]}))
+    settings = (config / "sunshine.conf").read_text("utf-8")
+    (config / "sunshine.conf").write_text(settings + ("" if "output_name" in settings else "output_name = x\n") + "audio_sink = Steam Streaming Speakers\n")  # as after the setup; this Sunshine has read its own already
+    key, mailbox, router = "".join(secrets.choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(26)), TestMailbox(), TestRouter()
+    (home / "friend-link.txt").write_text(key)
+    (home / "friends-from-outside.txt").touch()
+    friend_page = mailbox.page(key)
+    farmlink = subprocess.Popen([str(app), "app", f"--folder={config}", f"--stream-page={stream.PORT + 1}", f"--mailbox={mailbox.address}", f"--router={router.address}"], env={**os.environ, "FARMLINK_TEST_TUNNEL": "1"})
+    phone = other = second = None
+    devices = lambda: [device["name"] for device in json.loads((config / "sunshine_state.json").read_text("utf-8")).get("root", {}).get("named_devices", [])]
+    try:
+        app_window(farmlink)
+        invite = server / "invite-key.txt"
+        soon(invite.exists)
+        phone = Phone(port=9334)
+        phone.ask("Page.addScriptToEvaluateOnNewDocument", source="addEventListener('DOMContentLoaded', () => new MutationObserver(() => { if (!document.getElementById('pair').hidden) window.sawNumber = true; }).observe(document.body, {subtree: true, attributes: true}));")
+        begun = time.monotonic()
+        phone.open(f"http://phone.test:18091/j/{invite.read_text()}")
+        phone.wait("!$('ready').hidden", 25)
+        check("a new phone connects without anybody typing a number", devices() == ["farmlink"] and not phone.run("window.sawNumber === true"), f"{time.monotonic() - begun:.1f} s")
+
+        def moonlight(folder, port):
+            """Another Moonlight, under the name that an Xbox has."""
+            shutil.copytree(home / "phone", folder, ignore=shutil.ignore_patterns("server"))
+            (folder / "server").mkdir()
+            ours["web_server"]["bind_address"] = f"127.0.0.1:{port}"
+            (folder / "server" / "config.json").write_text(json.dumps(ours))
+            return subprocess.Popen([str(folder / "web-server.exe")], cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+
+        ours = json.loads((server / "config.json").read_text("utf-8"))
+        ours["moonlight"]["pair_device_name"] = "roth"
+        secret = ours["web_server"]["forwarded_header"]["username_header"]
+        other = moonlight(xbox, 18095)
+        visitor = {secret: "xbox", "Content-Type": "application/json"}
+
+        def ask_other(path, body, port):
+            return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api{path}", data=json.dumps(body).encode(), headers=visitor), timeout=60)
+
+        def begin_pairing(port=18095):
+            for _ in range(40):
+                try:
+                    host = json.load(ask_other("/host", {"address": "127.0.0.1", "http_port": None}, port))["host"]["host_id"]
+                    break
+                except OSError:
+                    time.sleep(0.25)
+            answer = ask_other("/pair", {"host_id": host}, port)
+            return json.loads(answer.readline())["Pin"], answer
+
+        click(soon(lambda: windows_of(farmlink)["FarmLink (test)"].buttons.get("Type the PIN")))
+        window = soon(lambda: windows_of(farmlink).get("Connect an Xbox"))
+        check("\"Type the PIN\" opens a small window in FarmLink", bool(window), list(windows_of(farmlink)))
+        user = ctypes.WinDLL("user32")
+        user.FindWindowExW.restype = ctypes.c_void_p
+
+        def box():
+            found = []
+            kind = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+            def each(child, _):
+                name = ctypes.create_unicode_buffer(100)
+                user.GetClassNameW(ctypes.c_void_p(child), name, 100)
+                if "EDIT" in name.value.upper():
+                    found.append(child)
+                return True
+            user.EnumChildWindows(ctypes.c_void_p(window.id), kind(each), None)
+            return found[0]
+
+        def type_number(number):
+            user.SendMessageW(ctypes.c_void_p(box()), 0x0C, None, ctypes.c_wchar_p(number))  # WM_SETTEXT
+
+        pin, answer = begin_pairing()
+        window_picture(window.id, RUN / "pictures" / "pin.png")
+        type_number(f"{(int(pin) + 1) % 10000:04}")
+        check("a wrong number connects nobody", not soon(lambda: "roth" in devices() or "Xbox" in devices(), 3) and farmlink.poll() is None, devices())
+        answer.close()
+        soon(lambda: user.IsWindowEnabled(ctypes.c_void_p(box())), 20)  # it takes the next one
+        pin, answer = begin_pairing()
+        type_number(pin)
+        check("the right one connects the Xbox", soon(lambda: len(devices()) == 2, 12), devices())
+        soon(lambda: b"Paired" in answer.readline(), 5)
+        window_picture(window.id, RUN / "pictures" / "pin-done.png")
+        user.PostMessageW(ctypes.c_void_p(window.id), 0x10, None, None)
+        check("and FarmLink's window knows it", soon(lambda: "Add another" in on_screen(farmlink), 8), on_screen(farmlink))
+
+        second = moonlight(place / "xbox 2", 18097)
+        phone.size(390, 844)
+        phone.open(friend_page)
+        phone.wait("!$('pin-form').hidden")
+        phone.tap("#on-xbox")
+        type_there = lambda number: phone.run(f"$('pin').value = '{number}'; $('pin-form').requestSubmit()")
+        pin, answer = begin_pairing(18097)
+        type_there(f"{(int(pin) + 1) % 10000:04}")
+        check("a wrong number on the friend's page connects nobody", phone.wait("$('pin-about').textContent.includes('fit') && !$('pin-form').querySelector('button').disabled", 30) and len(devices()) == 2, devices())
+        answer.close()
+        pin, answer = begin_pairing(18097)
+        type_there(pin)
+        check("the right one there connects the Xbox, and nobody at the PC has to do anything", phone.wait("$('pin-about').textContent.startsWith('Connected')", 30) and len(devices()) == 3, devices())
+        phone.run("$('pin-about').scrollIntoView({block: 'center'})")
+        phone.picture(RUN / "pictures" / "friend-pin.png")
+
+        kept = home / "stream-login.txt"
+        wrong = subprocess.run(["powershell", "-NoProfile", "-Command", protect], env={**os.environ, "PLAIN": "wrong"}, capture_output=True, text=True).stdout.strip()
+        kept.write_text(wrong)
+        time.sleep(5)
+        check("a login that doesn't work yet is kept, because Sunshine may be restarting", kept.exists())
+        os.utime(kept, (time.time() - 600,) * 2)
+        check("one that stopped working is forgotten", soon(lambda: not kept.exists(), 10))
+    finally:
+        for process in (other, second, farmlink):
+            if process:
+                process.kill()
+        if phone:
+            phone.close()
+        mailbox.close()
+        router.close()
+        sunshine.close()
+        check("the screens stay as they were", sunshine.left_screens_alone(), stream.screens())
+
+
+def test_install():
+    """A new PC: FarmLink puts itself into the game and gets the three other programs. SMAPI is really installed into a pretend game; the two that change Windows are not."""
+    needed = {name: ROOT / "downloads" / name for name in ("SMAPI-4.5.2-installer.zip", "Sunshine-Windows-AMD64-installer.msi", "ViGEmBus_1.22.0_x64_x86_arm64.exe")}
+    if not all(file.exists() for file in needed.values()) or not (stream.HOME / "sunshine.exe").exists():
+        print("  left out: needs Sunshine and its installer, SMAPI's and ViGEmBus's in downloads")
+        return
+    stop_all()
+    place = RUN / "install"
+    shutil.rmtree(place, ignore_errors=True)
+    game, downloads = place / "My Games" / "Stardew Valley", place / "Downloads"
+    game.mkdir(parents=True)
+    downloads.mkdir()
+    for file in GAME.glob("Stardew*"):
+        if file.is_file() and not file.name.startswith("StardewModdingAPI"):
+            shutil.copy(file, game)
+    first, home, config = downloads / "FarmLink.exe", game / "Mods" / "FarmLink", stream.own_copy().parent / "config"  # a real Sunshine that makes the login, but never runs
+    config.mkdir()
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", first)
+    process = subprocess.Popen([str(first), "app", f"--folder={config}", f"--game={game}"])
+    window = soon(lambda: windows_of(process).get("Install FarmLink"))
+    check("opened from Downloads, FarmLink offers to go into the game", bool(window) and "Install" in window.buttons, list(windows_of(process)))
+    window_picture(window.id, RUN / "pictures" / "welcome.png")
+    click(window.buttons["Install"])
+    check("and does it with one click", process.wait(20) == 0 and soon(lambda: all((home / name).exists() for name in ("FarmLink.exe", "FarmLink.dll", "manifest.json"))))
+    check("the files are the whole FarmLink", (home / "FarmLink.exe").read_bytes() == first.read_bytes() and (home / "FarmLink.dll").read_bytes() == (ROOT / "src/FarmLink/bin/Release/FarmLink.dll").read_bytes()
+          and json.loads((home / "manifest.json").read_text("utf-8-sig"))["UniqueID"] == "FarmLink.CrossPlay")
+    user = ctypes.WinDLL("user32")
+    user.FindWindowW.restype = ctypes.c_void_p
+    opened = soon(lambda: user.FindWindowW(None, "FarmLink (test)"))
+    check("it opens there, with an icon on the desktop", bool(opened) and soon((config / "FarmLink.lnk").exists))
+    number = ctypes.c_ulong()
+    user.GetWindowThreadProcessId(ctypes.c_void_p(opened), ctypes.byref(number))
+    user.PostMessageW(ctypes.c_void_p(opened), 0x10, None, None)
+    wait_until_closed(number.value)
+
+    class Files(BaseHTTPRequestHandler):
+        broken = True
+
+        def do_GET(self):
+            body = needed[self.path[1:]].read_bytes()
+            if Files.broken:
+                body = body[:-1] + b"x"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Files)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    listed = [{"device_id": f"{{screen-{n}}}", "info": {"primary": n == 1}} for n in (1, 2)]
+    (home / "game-stays-closed.txt").touch()
+    process = subprocess.Popen([str(home / "FarmLink.exe"), "app", f"--folder={config}", "--nothing-installed", f"--downloads=http://127.0.0.1:{server.server_port}"])
+    try:
+        app_window(process)
+        check("on a new PC there is one button for everything", soon(lambda: on_screen(process) == {"Help", "Play", "More", "Install"}), on_screen(process))
+        window_picture(windows_of(process)["FarmLink (test)"].id, RUN / "pictures" / "install.png")
+        click(windows_of(process)["FarmLink (test)"].buttons["Install"])
+        text = message_box(process, title="FarmLink (test)")
+        check("a download that was changed on the way isn't installed", "changed on the way" in text and not (game / "StardewModdingAPI.exe").exists() and not (config / "setup files").exists(), text)
+        Files.broken = False
+        soon(lambda: windows_of(process)["FarmLink (test)"].buttons.get("Install") and user.IsWindowEnabled(ctypes.c_void_p(windows_of(process)["FarmLink (test)"].buttons["Install"])))
+        click(windows_of(process)["FarmLink (test)"].buttons["Install"])
+        soon((config / "sunshine_state.json").exists, 40)
+        time.sleep(1.5)
+        (config / "sunshine.log").write_text("Currently available display devices:\n" + json.dumps(listed, indent=2) + "\n")  # a real one writes this list when it starts
+        check("one click installs everything and sets it up", soon(lambda: on_screen(process) >= {"Type the PIN", "Get it", "Turn on"}, 60), on_screen(process))
+        check("SMAPI is in the game", (game / "StardewModdingAPI.exe").exists() and (game / "smapi-internal").is_dir())
+        commands = [(config / f"installed {name}.txt").read_text() for name in list(needed)[1:]]
+        check("Sunshine and ViGEmBus install without questions", commands[0].startswith("msiexec.exe /i ") and all("/qn /norestart" in command for command in commands) and "/exenoui" in commands[1], commands)
+        state = json.loads((config / "sunshine_state.json").read_text("utf-8"))
+        check("Sunshine has a login that FarmLink made up", state["username"] == "farmlink-app" and len(state["password"]) >= 64)
+        kept = (home / "stream-login.txt").read_text()
+        plain = subprocess.run(["powershell", "-NoProfile", "-Command", "Add-Type -A System.Security; [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($env:KEPT), $null, 'CurrentUser'))"],
+                               env={**os.environ, "KEPT": kept}, capture_output=True, text=True).stdout.strip()
+        check("only this Windows user can read it", len(plain) == 48 and plain not in kept and hashlib.sha256((plain + state["salt"]).encode()).hexdigest().lower() in (state["password"].lower(), bytes.fromhex(state["password"])[::-1].hex()))
+        check("the downloads are gone again", not (config / "setup files").exists())
+    finally:
+        process.kill()
+        server.shutdown()
+
+
+def test_cabin():
+    """A farm without a cabin: the host's game offers to put one up, and the friend can move in."""
+    stop_all()
+    prepare()  # a new farm, because the usual one has cabins
+    with ThreadPoolExecutor() as pool:
+        host, friend = pool.map(lambda args: start(*args), [("host",), ("friend", "--farmlink-windowed")])
+    host.wait("the co-op menu", lambda s: s["subMenu"] == "CoopMenu")
+    host.ask("new farm", "Hosty", cabins=0)
+    host.wait("the farm", lambda s: s["inWorld"] and s["canMove"])
+    before = host.ask("cabins")
+    check("the farm has no cabin", before["cabins"] == [] and before["farmhands"] == 0, before)
+    outside = lambda: (host.ask("go to", "Farm", x=before["house"][0], y=before["house"][1]), soon(lambda: host.ask("cabins")["question"], 8))[1]
+    inside = lambda: (host.ask("go to", "FarmHouse", x=5, y=9), host.wait("being inside", lambda s: s["me"]["location"].startswith("FarmHouse") and s["canMove"]))
+    check("outside, the game asks once the farm can be seen", "needs a cabin" in (outside() or "") and host.ask("cabins")["isBright"])
+    time.sleep(2)  # the text has to be complete before the game takes an answer
+    host.picture("cabin-question")
+    host.ask("answer", "No")
+    time.sleep(1.5)
+    check("\"Not now\" changes nothing", host.ask("cabins")["cabins"] == [])
+    inside()
+    check("next time it asks again", bool(outside()))
+    time.sleep(2)
+    host.ask("answer", "Yes")
+    soon(lambda: host.ask("cabins")["farmhands"], 8)
+    after = host.ask("cabins")
+    check("\"Yes\" puts one up at once", len(after["cabins"]) == 1 and after["cabins"][0][2] == 0 and after["farmhands"] == 1, after)
+    check("near the house, and nothing else is gone", max(abs(after["cabins"][0][i] - after["house"][i]) for i in (0, 1)) < 25 and after["things"] == before["things"], (before["things"], after["things"]))
+    time.sleep(2.5)
+    host.picture("cabin-ready")
+    friend.ask("plug", STREAM)
+    friend.wait("creating a farmer", lambda s: s["inWorld"] and s["menu"] == "CharacterCustomization", 40)
+    time.sleep(1)
+    friend.ask("finish farmer", "Buddy")
+    friend.wait("standing in the farm", lambda s: s["canMove"], 30)
+    check("the friend comes in by itself and lives there", len(host.wait("both farmers", lambda s: len(s["online"]) == 2)["online"]) == 2)
+    inside()
+    check("and nobody asks any more", not outside())
+    stop_all()
+    prepare()  # the other groups need the usual farm
 
 
 def test_outside():
@@ -1234,7 +1509,7 @@ def test_outside():
         soon(lambda: "Play on a phone" not in everything())
         click(everything()["FarmLink (test)"].buttons["Invite"])
         invite = soon(lambda: everything().get("Invite a friend"))
-        check("an Xbox gets a button instead of an address", bool(invite) and "Copy address" in invite.buttons and not any(OUTSIDE in name for name in invite.buttons), list(invite.buttons))
+        check("an invite is one link, and never shows an address", bool(invite) and "Copy link" in invite.buttons and not any(OUTSIDE in name for name in invite.buttons), list(invite.buttons))
         close(invite.id)
         soon(lambda: "Invite a friend" not in everything())
         check("later, screenshots work again", soon(lambda: not is_hidden_from_pictures(window), 25))
@@ -1249,10 +1524,236 @@ def test_outside():
         try:
             time.sleep(3)
             click(windows_of(process)["FarmLink (test)"].buttons["Invite"])
-            check(f"with {name}, FarmLink shows the way to the steps", soon(lambda: "Show me how" in getattr(windows_of(process).get("Invite a friend"), "buttons", {}), 12) and not router.ports)
+            check(f"with {name}, FarmLink shows the way to the steps", soon(lambda: "Show me how" in visible_in(windows_of(process).get("Invite a friend")), 12) and not router.ports)
         finally:
             process.kill()
             router.close()
+
+
+def startup_entry(name="FarmLink (test)"):
+    """What Windows starts for it, or nothing."""
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+        try:
+            return winreg.QueryValueEx(key, name)[0]
+        except OSError:
+            return None
+
+
+def ready_app(name):
+    """A folder like the game's, where FarmLink thinks that everything is set up. Returns the program and Sunshine's pretend folder."""
+    place = RUN / name
+    shutil.rmtree(place, ignore_errors=True)
+    home, config = place / "Mods" / "FarmLink", place / "sunshine"
+    home.mkdir(parents=True)
+    config.mkdir()
+    app = home / "FarmLink.exe"
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    (home / "FarmLink.dll").touch()
+    (home / "game-stays-closed.txt").touch()
+    (place / "StardewModdingAPI.exe").touch()
+    listed = [{"device_id": f"{{screen-{n}}}", "display_name": f"DISPLAY{n}", "info": {"primary": n == 1}} for n in (1, 2)]
+    (config / "sunshine.log").write_text("[time]: Info: Currently available display devices:\n" + json.dumps(listed, indent=2) + "\n[time]: Info: more\n")
+    subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90)
+    (config / "sunshine_state.json").write_text('{"username": "tester", "password": "x", "salt": "x", "root": {"named_devices": []}}')
+    return app, config
+
+
+def test_friend():
+    """The friend's one link: the page on the website finds this PC through a pretend mailbox, asks to play, and nothing in between can be read. Needs no game."""
+    app, config = ready_app("friend")
+    home, started = app.parent, app.parents[2] / "smapi-internal" / "StardewModdingAPI.crash.marker"  # starting the game deletes this file
+    started.parent.mkdir()
+    started.touch()
+    (home / "friends-from-outside.txt").touch()
+    (home / "phone" / "server").mkdir(parents=True)
+    (home / "phone" / "server" / "config.json").write_text('{"bind_address": "127.0.0.1:18092"}')
+    user, router, box, phone, processes = ctypes.WinDLL("user32"), TestRouter(), TestMailbox(), None, []
+    close = lambda window: user.PostMessageW(ctypes.c_void_p(window), 0x112, 0xF060, None)  # a click on the X
+
+    def opened(*more):
+        processes.append(subprocess.Popen([str(app), "app", f"--folder={config}", f"--router={router.address}", f"--mailbox={box.address}", *more], env={**os.environ, "FARMLINK_TEST_TUNNEL": "1"}))
+        return processes[-1]
+
+    try:
+        process = opened()
+        app_window(process)
+        click(button(process, "Invite"))
+        invite = soon(lambda: windows_of(process).get("Invite a friend"))
+        window_picture(invite.id, RUN / "pictures" / "invite.png")
+        click(invite.buttons["Copy link"])
+        asked = soon(lambda: windows_of(process).get("FarmLink"))
+        check("before the first link, FarmLink explains the mailbox and sends nothing", bool(asked) and not box.notes and not (home / "friend-link.txt").exists(), len(box.notes))
+        user.PostMessageW(ctypes.c_void_p(asked.id), 0x111, 2, None)  # Cancel, so that the test doesn't touch the clipboard
+        soon(lambda: "FarmLink" not in windows_of(process))
+        check("without a yes there is no link", not (home / "friend-link.txt").exists())
+        close(invite.id)
+
+        key = "".join(secrets.choice("abcdefghijkmnpqrstuvwxyz23456789") for _ in range(26))
+        phone = Phone(port=9335, width=390, height=844)
+        phone.open(box.page(key))
+        title = lambda: phone.run("$('title').textContent")
+        check("the page says when FarmLink isn't open", soon(lambda: title() == "Your friend isn't there yet"), title())
+        check("the friend can already choose what to play on", phone.run("!$('choose').hidden && $('ring').hidden"))
+        (home / "friend-link.txt").write_text(key)
+        check("the page notices by itself that the farm is ready", soon(lambda: title() == "The farm is ready!", 15), title())
+        phone.picture(RUN / "pictures" / "friend-choose.png")
+        phone.tap("#on-xbox")
+        check("an Xbox gets the address, but only after a click", soon(lambda: phone.run("!$('xbox').hidden && !$('address').disabled"), 10) and OUTSIDE not in phone.run("document.body.innerText"))
+        phone.run("$('address').click()")
+        check("then it's there", phone.run("$('address').textContent") == OUTSIDE)
+        phone.picture(RUN / "pictures" / "friend-xbox.png")
+        check("somebody with an own login types the number in FarmLink", phone.run("$('pin-form').hidden && $('pin-about').textContent.includes('Tell the number to your friend')"))
+        check("nothing in the mailbox can be read", box.notes and not any(word in json.dumps(box.notes) for word in (OUTSIDE, key, "open", "xbox")) and all(len(note["message"]) < 4000 for note in box.notes))
+        check("FarmLink only writes when something changes", len(box.notes) <= 4, len(box.notes))
+
+        for bad in ("AAAA", box.notes[-1]["message"][:-8] + "AAAAAAA=", "x" * 300):
+            box.add(box.notes[-1]["topic"], bad)
+        time.sleep(1)
+        check("notes from strangers change nothing on the page", title() == "The farm is ready!")
+
+        click(button(process, "More"))
+        click(button(process, "Check"))
+        look = soon(lambda: windows_of(process).get("Check everything"))
+        time.sleep(3)
+        window_picture(look.id, RUN / "pictures" / "check.png")
+        check("\"Check\" opens the list of everything", bool(look) and {"Check again", "Copy for help", "Done"} <= set(look.buttons))
+        close(look.id)
+        soon(lambda: "Check everything" not in windows_of(process))
+        window_picture(windows_of(process)["FarmLink (test)"].id, RUN / "pictures" / "more.png")
+
+        check("Windows doesn't start FarmLink unless somebody wants it", startup_entry() is None, startup_entry())
+        click(button(process, "Wait for my friend"))
+        text = message_box(process, title="FarmLink (test)", yes=True)
+        check("before that, it says what it means", "nobody can get into this PC" in (text or ""), text)
+        check("then Windows starts it", soon(lambda: str(app) in (startup_entry() or "") and "--wait" in startup_entry()), startup_entry())
+
+        close(app_window(process))
+        check("now closing the window only sends it to wait", soon(lambda: not windows_of(process)) and process.poll() is None)
+        check("while it waits, every way in is closed", soon(lambda: not router.ports), sorted(router.ports))
+        check("the page offers to ask", soon(lambda: title() == "Want to play?" and phone.run("!$('ring').hidden"), 12), title())
+        phone.run("scrollTo(0, 0)")
+        phone.picture(RUN / "pictures" / "friend-ask.png")
+        door, invite = "http://127.0.0.1:18091", (home / "phone" / "server" / "invite-key.txt").read_text()
+        found = [ask_page(door + path)[0] for path in ("/", f"/j/{invite}", "/friend")] + [ask_page(door + "/friend", "POST", body)[0] for body in (b"x", b"A" * 500, b"x" * 5000)]
+        check("the door opens for nothing else, not even with an invite", found == [403, 403, 404, 403, 403, 404], found)
+        front = user.GetForegroundWindow()
+        phone.run("$('ring').click()")
+        ring = soon(lambda: windows_of(process).get("Your friend wants to play"), 12)
+        check("the question comes up on the PC and doesn't take the keyboard", bool(ring) and user.GetForegroundWindow() != ring.id, front)
+        window_picture(ring.id, RUN / "pictures" / "ring.png")
+        check("the page says that it's waiting", soon(lambda: title() == "Your friend was asked"), title())
+        click(ring.buttons["Not now"])
+        check("\"Not now\" reaches the friend, and nothing opens", soon(lambda: title() == "Not right now", 12) and not router.ports and started.exists(), title())
+        phone.run("$('ring').click()")
+        time.sleep(4)
+        check("a second question right after it doesn't bother anybody", "Your friend wants to play" not in windows_of(process))
+
+        process.kill()
+        process.wait(10)
+        process = opened("--wait")
+        shown = soon(lambda: windows_of(process), 4)
+        check("started by Windows, FarmLink shows no window", not shown and process.poll() is None, shown or process.poll())
+        soon(lambda: title() == "Want to play?", 12)
+        time.sleep(2)
+        phone.run("asked = 0; draw(); $('ring').click()")
+        ring = soon(lambda: windows_of(process).get("Your friend wants to play"), 12)
+        click(ring.buttons["Open the farm"])
+        check("one click opens FarmLink and the ways in", soon(lambda: "FarmLink (test)" in windows_of(process) and len(router.ports) == 6, 15), sorted(router.ports))
+        check("and the farm, even without the tick", soon(lambda: not started.exists(), 15))
+        for child in subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={process.pid}').ProcessId"], capture_output=True, text=True).stdout.split():
+            message_box(SimpleNamespace(pid=int(child)))  # the game here is an empty file, so the starter complains
+        check("the page goes on by itself", soon(lambda: title() == "The farm is ready!", 12), title())
+
+        close(app_window(process))
+        soon(lambda: not windows_of(process))
+        again = subprocess.run([str(app), "app", f"--folder={config}", f"--router={router.address}", f"--mailbox={box.address}"], timeout=15)
+        check("a click on FarmLink's icon brings the window back", again.returncode == 0 and soon(lambda: "FarmLink (test)" in windows_of(process)), list(windows_of(process)))
+        click(button(process, "More"))
+        click(button(process, "Wait for my friend"))
+        check("without the tick, Windows doesn't start it any more", soon(lambda: startup_entry() is None), startup_entry())
+        box.refuses = True
+        close(app_window(process))
+        check("and closing it ends it, also when the mailbox refuses", process.wait(12) == 0 and not router.ports, sorted(router.ports))
+        box.refuses = False
+        process = opened()
+        app_window(process)
+        soon(lambda: len(router.ports) == 6, 15)
+        close(app_window(process))
+        process.wait(12)
+        check("the page says when the farm closes", soon(lambda: title() == "Your friend isn't there yet"), title())
+    finally:
+        for process in processes:
+            process.kill()
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
+            try:
+                winreg.DeleteValue(key, "FarmLink (test)")
+            except OSError:
+                pass
+        if phone:
+            phone.close()
+        box.close()
+        router.close()
+
+
+def test_onescreen():
+    """Without a second monitor: FarmLink offers a screen that isn't there. The driver here is a pretend one, and Windows' screens stay as they are."""
+    app, config = ready_app("onescreen")
+    package = RUN / "onescreen" / "server" / "VirtualDisplayDriver-x64.Driver.Only.zip"
+    package.parent.mkdir()
+    sizes = "".join(f"<resolution><width>{w}</width><height>{h}</height><refresh_rate>60</refresh_rate></resolution>\n" for w, h in ((1920, 1080), (2560, 1440)))
+    with zipfile.ZipFile(package, "w") as driver:
+        for name, text in (("MttVDD.inf", "x"), ("mttvdd.cat", "x"), ("MttVDD.dll", "x"), ("vdd_settings.xml", f"<vdd_settings><global><g_refresh_rate>60</g_refresh_rate><g_refresh_rate>144</g_refresh_rate></global><resolutions>{sizes}</resolutions></vdd_settings>")):
+            driver.writestr("VirtualDisplayDriver/" + name, text)
+    before = displays()
+
+    class Files(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            content = (package.parent / self.path.strip("/")).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Files)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    command = [str(app), "app", f"--folder={config}", f"--downloads=http://127.0.0.1:{server.server_port}"]
+    place, processes = config / "extra screen", []
+
+    def opened(fingerprint):
+        processes.append(subprocess.Popen(command, env={**os.environ, "FARMLINK_TEST_SCREEN": fingerprint}))
+        return processes[-1]
+
+    def add(process):
+        app_window(process)
+        click(button(process, "I have only one"))
+        return message_box(process, title="FarmLink (test)", yes=True)
+
+    try:
+        process = opened("0" * 64)
+        text = add(process)
+        check("with one monitor, FarmLink offers a screen and says what it does", "cheat protection" in text and "Remove" in text, text)
+        check("a changed driver is refused", "changed on the way" in message_box(process, title="FarmLink (test)") and not place.exists())
+        process.kill()
+        process = opened(hashlib.sha256(package.read_bytes()).hexdigest())
+        add(process)
+        check("the right one is added, and FarmLink goes on", soon(lambda: (place / "is on").exists() and "I have only one" not in on_screen(process) and "Turn on" in on_screen(process), 20), on_screen(process))
+        settings = (place / "vdd_settings.xml").read_text()
+        check("it has just one size", "1920" in settings and "2560" not in settings and "144" not in settings, settings)
+        ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(app_window(process)), 0x10, None, None)
+        check("closing FarmLink switches it off", process.wait(12) == 0 and place.exists() and not (place / "is on").exists())
+        process = opened("0" * 64)
+        app_window(process)
+        check("opening it switches it on", soon(lambda: (place / "is on").exists()))
+        subprocess.run([str(app), "remove-setup", f"--folder={config}"], timeout=30)
+        check("removing FarmLink takes it away", not place.exists())
+        check("Windows' screens stayed as they were", displays() == before)
+    finally:
+        for process in processes:
+            process.kill()
+        server.shutdown()
 
 
 def test_link():
@@ -1275,13 +1776,15 @@ def test_link():
     server = home / "phone" / "server"
     server.mkdir()
     (server / "config.json").write_text(f'{{"bind_address": "127.0.0.1:8092", "default_http_port": {stream.PORT}}}')
-    router, log = TestRouter(), place / "stream" / "sunshine.log"
+    key = "a" * 26
+    (home / "friend-link.txt").write_text(key)
+    router, mailbox, log = TestRouter(), TestMailbox(), place / "stream" / "sunshine.log"
     process = sunshine = phone = None
     listen = """const real = RTCPeerConnection.prototype.setRemoteDescription, Line = WebSocket;
         RTCPeerConnection.prototype.setRemoteDescription = function (answer) { window.ways = answer.sdp.match(/^a=candidate.*$/gm); return real.call(this, answer); };
-        window.WebSocket = class extends Line { constructor(...all) { super(...all); window.slowWay = true; } };"""
+        window.WebSocket = class extends Line { constructor(...all) { super(...all); window.slowWay ||= !String(all[0]).includes('/touch'); } };"""
     try:
-        process = subprocess.Popen([str(app), "app", f"--folder={config}", f"--router={router.address}"], env={**os.environ, "FARMLINK_TEST_LINK": str(place / "link.txt")})
+        process = subprocess.Popen([str(app), "app", f"--folder={config}", f"--router={router.address}", f"--mailbox={mailbox.address}"], env={**os.environ, "FARMLINK_TEST_LINK": str(place / "link.txt")})
         app_window(process)
         sunshine = stream.TestStream(place / "stream")
         check("the link is ready", soon((place / "link.txt").exists, 40))
@@ -1315,6 +1818,11 @@ def test_link():
             check("and it ends with the page", soon(lambda: log.read_text("utf-8", "replace").count("CLIENT DISCONNECTED") > ended, 6))
             phone.close()
             phone = None
+        phone = Phone()
+        phone.open(mailbox.page(key))
+        phone.wait("document.readyState === 'complete'")
+        phone.run(f"fetch('https://{link.split('/')[2]}/friend', {{method: 'POST', body: 'x'.repeat(200)}}).then(answer => window.answered = answer.status, error => window.answered = String(error))")
+        check("the friend's page reaches FarmLink's door over the internet, and a note that isn't locked is refused", phone.wait("window.answered", 20) == 403, phone.run("window.answered"))
     finally:
         if phone:
             phone.close()
@@ -1324,6 +1832,7 @@ def test_link():
             sunshine.close()
             check("the screens stay as they were", sunshine.left_screens_alone(), stream.screens())
         router.close()
+        mailbox.close()
 
 
 def test_app():
@@ -1372,11 +1881,11 @@ def test_app():
     window = app_window(first)
     check("the app opens", first.poll() is None)
     always = {"Help", "Play", "More"}
-    check("before the setup is done, it only shows the next step", soon(lambda: on_screen(first) == always | {"Open the page"}, 5), on_screen(first))
+    check("before the setup is done, it only shows the next step", soon(lambda: on_screen(first) == always | {"Set up"}, 5), on_screen(first))
     (config / "sunshine_state.json").write_text('{"username": "tester", "password": "x", "salt": "x", "root": {"named_devices": [{"name": "farmlink"}]}}')
     check("then the ways to join come by themselves, and a phone doesn't count as an Xbox", soon(lambda: on_screen(first) == always | {"Type the PIN", "Get it", "Turn on"}, 8), on_screen(first))
     click(windows_of(first)["FarmLink (test)"].buttons["More"])
-    check("the rest is behind \"More\"", soon(lambda: on_screen(first) >= {"Website", "Show", "Stream page", "Set up again", "Remove", "Back"} and "Type the PIN" not in on_screen(first), 5), on_screen(first))
+    check("the rest is behind \"More\"", soon(lambda: on_screen(first) >= {"Check", "Show", "Stream page", "Set up again", "Remove", "Back"} and "Type the PIN" not in on_screen(first), 5), on_screen(first))
     check("a second click shows the same window", subprocess.run(command, timeout=15).returncode == 0 and first.poll() is None)
     time.sleep(5)
     check("without the tick, the game stays closed", started.exists())
@@ -1643,7 +2152,8 @@ def test_remove():
             if text is not None:
                 file.write_text(text)
         assert subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90).returncode == 0
-        for file in ("FarmLink.dll", "config.json", "game-stays-closed.txt", "no-updates.txt", "FarmLink.exe.old", "manifest.json.new", "phone/web-server.exe", "phone/server/invite-key.txt"):
+        (config / "sunshine_state.json").write_text('{"username": "farmlink-app", "salt": "s", "password": "p", "root": {"uniqueid": "u", "named_devices": []}}')
+        for file in ("stream-login.txt", "friend-link.txt", "FarmLink.dll", "config.json", "game-stays-closed.txt", "no-updates.txt", "FarmLink.exe.old", "manifest.json.new", "phone/web-server.exe", "phone/server/invite-key.txt"):
             (home / file).write_text("x")
         if is_mod:
             shutil.copy(manifest, home)
@@ -1668,6 +2178,8 @@ def test_remove():
     # a PC with other games in Sunshine, removed from the app's own window
     before = '{"env": {}, "apps": [{"name": "Other game", "cmd": "other.exe"}]}', "port = 5\n"
     app, config = install("first", *before)
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, "FarmLink (test)", 0, winreg.REG_SZ, f'"{app}" app --wait "--folder={config}"')
     process = subprocess.Popen([str(app), "app", f"--folder={config}"])
     app_window(process)
     soon(lambda: (config / "FarmLink (Farm Link).lnk").exists() and windows_list())
@@ -1688,8 +2200,11 @@ def test_remove():
     check("it says that the farms stay", "farms are still here" in text and "stayed" not in text, text)
     check("its folder is gone", soon(lambda: not app.parent.exists(), 20) and app.parent.parent.exists(), left(app.parent.parent))
     check("its icons and its entry in the list are gone", not list(config.glob("*.lnk")) and windows_list() is None)
+    check("Windows doesn't start it any more", startup_entry() is None, startup_entry())
     check("Sunshine has exactly its old settings", ((config / "apps.json").read_text(), (config / "sunshine.conf").read_text()) == before and left(config) == sorted(
-        ["apps.json", "sunshine.conf", "sunshine.log", r"game data\ErrorLogs\SMAPI-latest.txt", r"game data\Saves\Farm_1\Farm_1"]), left(config))
+        ["apps.json", "sunshine.conf", "sunshine.log", "sunshine_state.json", r"game data\ErrorLogs\SMAPI-latest.txt", r"game data\Saves\Farm_1\Farm_1"]), left(config))
+
+    check("Sunshine forgets FarmLink's login and keeps its devices", json.loads((config / "sunshine_state.json").read_text()) == {"root": {"uniqueid": "u", "named_devices": []}})
 
     # somebody changed Sunshine after the setup, and it's removed from Windows' list
     app, config = install("second", *before)

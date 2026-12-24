@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FarmLink: join your friend</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#3a7fd0">
+<meta property="og:title" content="Come and play Stardew Valley with me!">
+<meta property="og:description" content="Join on an Xbox or on your phone. This page shows you how.">
+<meta property="og:image" content="https://farmlinkstardew.vercel.app/img/share.png">
+<link rel="icon" href="/img/icon.png">
+<link rel="apple-touch-icon" href="/img/icon.png">
+<link rel="stylesheet" href="/site.css">
+<script src="/play.js" defer></script>
+</head>
+<body class="join">
+<main>
+  <h1><img src="/img/logo.png" width="168" height="38" alt="FarmLink"></h1>
+
+  <section class="panel" id="state">
+    <h2 id="title">One moment...</h2>
+    <p id="about" role="status">Looking for your friend's farm.</p>
+    <p class="actions"><button class="sign big" id="ring" type="button" hidden>Ask to play</button></p>
+  </section>
+
+  <section class="panel" id="choose" hidden>
+    <h2>What do you play on?</h2>
+    <p class="actions">
+      <button class="sign big" id="on-phone" type="button"><img src="/img/phone.png" width="14" height="13" alt=""> This phone</button>
+      <button class="sign big" id="on-xbox" type="button"><img src="/img/pad.png" width="18" height="16" alt=""> An Xbox</button>
+    </p>
+  </section>
+
+  <section class="panel" id="phone" hidden>
+    <h2>On this phone</h2>
+    <p id="phone-about"></p>
+    <p class="actions"><a class="sign big" id="phone-go" hidden>Play</a></p>
+    <p class="actions"><button class="sign back" type="button">Back</button></p>
+  </section>
+
+  <section class="panel" id="xbox" hidden>
+    <h2>On an Xbox</h2>
+    <p>You do this once. Next time, just open Moonlight and choose the PC.</p>
+    <ol class="steps">
+      <li>
+        <h3>Get Moonlight</h3>
+        <p>On the Xbox, open the Store, search for <b>Moonlight</b> and install it. It's free.</p>
+      </li>
+      <li>
+        <h3>Add the PC</h3>
+        <p>In Moonlight, add a new host and type this address:</p>
+        <p class="actions"><button class="sign" id="address" type="button">Show the address</button></p>
+        <p id="address-about">It's your friend's home address on the internet, so don't show it in a stream or a picture.</p>
+      </li>
+      <li>
+        <h3>Type the number here</h3>
+        <p>Choose the PC in Moonlight. It shows a number with four digits.</p>
+        <form id="pin-form"><label for="pin">The number</label> <input id="pin" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" required> <button class="sign" type="submit">Connect</button></form>
+        <p id="pin-about" role="status"></p>
+      </li>
+      <li>
+        <h3>Play</h3>
+        <p>In Moonlight, start <b>Stardew Valley</b>. After about 10 seconds you're on the farm.</p>
+      </li>
+    </ol>
+    <p class="actions"><button class="sign back" type="button">Back</button></p>
+  </section>
+
+  <p class="note">Keep this link: it always leads to your friend's farm. Don't pass it on, because whoever has it can join.</p>
+  <noscript><p class="note">This page needs JavaScript.</p></noscript>
+</main>
+</body>
+</html>

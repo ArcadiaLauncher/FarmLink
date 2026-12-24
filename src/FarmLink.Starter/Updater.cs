@@ -21,7 +21,7 @@ namespace FarmLink.Starter;
 /// </remarks>
 internal static class Updater
 {
-    public const string UpdatedSwitch = "--updated=", QuietSwitch = "--quiet", MinimizedSwitch = "--minimized";
+    public const string UpdatedSwitch = "--updated=", QuietSwitch = "--quiet", MinimizedSwitch = "--minimized", WaitSwitch = "--wait";
     private const string Releases = "https://api.github.com/repos/ArcadiaLauncher/FarmLink/releases/latest", Downloads = "https://github.com/ArcadiaLauncher/FarmLink/releases/download/", TestSwitch = "--updates=";
     private const int MostBytes = 20_000_000;
     private static readonly TimeSpan Pause = TimeSpan.FromMinutes(10);
@@ -111,7 +111,7 @@ internal static class Updater
     /// <summary>Open the new version. It waits until this one is closed.</summary>
     public static void OpenNew(params string[] switches)
     {
-        IEnumerable<string> same = Environment.GetCommandLineArgs().Skip(1).Where(arg => arg != "app" && arg != QuietSwitch && arg != MinimizedSwitch && !arg.StartsWith(UpdatedSwitch));
+        IEnumerable<string> same = Environment.GetCommandLineArgs().Skip(1).Where(arg => arg != "app" && arg != QuietSwitch && arg != MinimizedSwitch && arg != WaitSwitch && !arg.StartsWith(UpdatedSwitch));
         string arguments = string.Join(" ", new[] { "app", UpdatedSwitch + Process.GetCurrentProcess().Id }.Concat(switches).Concat(same).Select(arg => $"\"{arg}\""));
         Process.Start(new ProcessStartInfo(Path.Combine(Home, "FarmLink.exe"), arguments) { UseShellExecute = false })?.Dispose();
     }

@@ -14,10 +14,13 @@ namespace FarmLink.Starter;
 /// <summary>FarmLink's window, and what starts the host's or the friend's copy of the game.</summary>
 /// <remarks>
 ///   FarmLink.exe           opens the window that shows what is ready and starts the rest. It also keeps FarmLink up to date.
+///   FarmLink.exe app --wait  waits next to the clock until the friend wants to play. Windows starts it like this if somebody turned that on.
 ///   FarmLink.exe host      opens your copy, or brings it to the front if it's already open.
 ///   FarmLink.exe friend    opens the friend's copy and stays until it closes, so the streaming program knows when they stop playing.
 ///   FarmLink.exe cover     fills the friend's screen until the game is there, and again after it.
 ///   FarmLink.exe setup     gives the streaming program its settings. Needs administrator rights.
+///   FarmLink.exe install --from=<folder>  installs Sunshine and ViGEmBus from there, then does the same. Needs administrator rights.
+///   FarmLink.exe add-screen --from=<folder>  installs the driver for a screen that isn't there. Needs administrator rights.
 ///   FarmLink.exe add-phone --zip=<file>   unpacks Moonlight Web, for playing in a phone's browser.
 ///   FarmLink.exe allow-phone              lets phones at home reach it. Needs administrator rights.
 ///   FarmLink.exe uninstall                asks, and then takes FarmLink off this PC. Windows' list of apps uses this.
@@ -44,15 +47,21 @@ internal static class Program
                 case "app":
                 case "uninstall":
                     StreamSetup.UseTestFolder(args);
-                    Thread window = new(() => App.Run(role == "uninstall", args)); // not on this thread, because HostSound can't work next to a window's thread
+                    bool isNew = role == "app" && !GameFolder.IsInside && (!StreamSetup.IsTest || args.Any(arg => arg.StartsWith("--game=")));
+                    Thread window = new(() => App.Run(role == "uninstall", isNew, args)); // not on this thread, because HostSound can't work next to a window's thread
                     window.SetApartmentState(ApartmentState.STA);
                     window.Start();
                     window.Join();
                     return 0;
                 case "setup":
                     return StreamSetup.Run(args);
+                case "install":
+                    return Installer.Run(args);
+                case "add-screen":
+                    return ExtraScreen.Install(args);
                 case "remove-setup":
                     StreamSetup.UseTestFolder(args);
+                    ExtraScreen.Uninstall();
                     PhonePlay.Forget();
                     return StreamSetup.GiveBack();
                 case "allow-phone":
@@ -60,6 +69,7 @@ internal static class Program
                 case "add-phone":
                     return PhonePlay.AddFromCommand(args);
                 case "shortcut":
+                    StreamSetup.UseTestFolder(args);
                     Shortcuts.Add(Shortcuts.Desktop);
                     Shortcuts.Add(Shortcuts.StartMenu);
                     return 0;
@@ -70,7 +80,7 @@ internal static class Program
                 return 0;
             }
             if (role != "host" && role != "friend")
-                throw new ArgumentException("Start this without anything, or with 'host', 'friend', 'cover', 'setup', 'add-phone', 'allow-phone', 'shortcut', 'uninstall' or 'remove-setup'.");
+                throw new ArgumentException("Start this without anything, or with 'host', 'friend', 'cover', 'setup', 'install', 'add-screen', 'add-phone', 'allow-phone', 'shortcut', 'uninstall' or 'remove-setup'.");
 
             StreamSetup.UseTestFolder(args);
             using StreamWatch? watch = role == "friend" ? new StreamWatch() : null;

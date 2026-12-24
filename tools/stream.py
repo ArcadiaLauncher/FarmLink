@@ -50,8 +50,8 @@ def screens():
 
 
 class TestStream:
-    def __init__(self, folder, sound=None):
-        self.folder, self.login = Path(folder), ("tester", secrets.token_hex(12))
+    def __init__(self, folder, sound=None, login=None):
+        self.folder, self.login = Path(folder), login or ("tester", secrets.token_hex(12))
         self.folder.mkdir(parents=True)
         self.screens = screens()
         inside = lambda name: (self.folder / name).as_posix()
@@ -59,7 +59,7 @@ class TestStream:
         real = (HOME / "config" / "sunshine.conf").read_text("utf-8").splitlines()
         settings = ["sunshine_name = Test", f"port = {PORT}", "bind_address = 127.0.0.1", "origin_web_ui_allowed = pc", "keyboard = disabled", "mouse = disabled", "gamepad = x360", "gamepad_driver = vigembus",
                     "dd_configuration_option = disabled", "system_tray = disabled", "upnp = disabled", *(["stream_audio = enabled", f"audio_sink = {sound}", "virtual_sink = none", "install_steam_audio_drivers = disabled"] if sound else ["stream_audio = disabled"]),
-                    f"file_apps = {inside('apps.json')}", f"credentials_file = {inside('state.json')}", f"file_state = {inside('state.json')}", f"log_path = {inside('sunshine.log')}",
+                    f"file_apps = {inside('apps.json')}", f"credentials_file = {inside('sunshine_state.json')}", f"file_state = {inside('sunshine_state.json')}", f"log_path = {inside('sunshine.log')}",
                     f"pkey = {inside('key.pem')}", f"cert = {inside('cert.pem')}", *(line for line in real if line.startswith("output_name"))]
         (self.folder / "sunshine.conf").write_text("\n".join(settings) + "\n", "utf-8")
         command = [str(own_copy()), inside("sunshine.conf")]

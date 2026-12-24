@@ -19,13 +19,13 @@ Joining from the Xbox version of the game, more than one streamed friend, Linux 
 |---|---|---|---|
 | 1 | Two separated copies on one PC | `tools/test.py` passes, also in full screen | done 2026-12-22, installed in the game |
 | 2 | The friend's copy is streamed inside the house | A Moonlight device in the house shows only the friend's copy, with only its sound, and its controller moves only the friend | both programs are set up by the app (2026-12-23). Next: the first stream ([streaming.md](docs/streaming.md)) |
-| 3 | The friend plays from their own house | The Xbox joins over the internet with a password-protected PC, and an hour of play has no drop-outs | FarmLink opens the way by itself since 0.6.0 (D-015, D-016). Next: a real device outside of the house |
-| 4 | Others can use it too | A stranger gets it running with only the website | app, website and download made 2026-12-23, not tried by a stranger yet |
+| 3 | The friend plays from their own house | The Xbox joins over the internet with a password-protected PC, and an hour of play has no drop-outs | FarmLink opens the way by itself since 0.6.0 (D-015, D-016), and one link leads there since 0.11.0 (D-024). Next: a real device outside of the house |
+| 4 | Others can use it too | A stranger gets it running with only the website | FarmLink installs everything itself since 0.11.0 (D-023), not tried by a stranger yet |
 
 ## Unknowns, in this order
 1. How long the delay is with a real stream, and whether the controller disappears when the stream ends (D-007).
 2. Whether the stream stays smooth between the two houses.
-3. Whether the friend's copy gets a screen of its own without a second monitor (a virtual display). Until then it fills the host's second monitor.
+3. Whether the friend's copy gets a screen of its own without a second monitor (a virtual display). It's built (`ExtraScreen.cs`, D-026), but it was never tried with the real driver, so nobody gets the offer yet.
 
 Answered:
 - The controller driver makes the controller that was expected (045E:028E), and it only moves the friend (2026-12-23).

@@ -224,6 +224,12 @@ internal sealed class Driver : Mod
                 FriendSession.CloseAfter = TimeSpan.FromSeconds((double)input["close"]!);
                 break;
             case "show reason": ((WaitingMenu)TitleMenu.subMenu).Reason = Enum.Parse<WaitReason>(text); break;
+            case "answer": // the same as a click on that answer
+                DialogueBox question = (DialogueBox)Game1.activeClickableMenu;
+                question.selectedResponse = Array.FindIndex(question.responses, response => response.responseKey == text);
+                question.receiveLeftClick(0, 0);
+                break;
+            case "cabins": command.Answer.SetResult(Cabins()); return;
             case "close menu": Game1.exitActiveMenu(); break;
             case "step aside": Game1.player.setTileLocation(new Vector2(5, 9)); break; // away from the bed and the furniture
             case "go to": Game1.warpFarmer(text, (int)input["x"]!, (int)input["y"]!, 2); break;
@@ -422,6 +428,22 @@ internal sealed class Driver : Mod
             command.Answer.SetResult(new JsonArray(width, height));
         }
         catch (Exception ex) { command.Answer.SetException(ex); }
+    }
+
+    /// <summary>Where the cabins are, whether somebody can move in, and what else is on the farm.</summary>
+    private static JsonObject Cabins()
+    {
+        Farm farm = Game1.getFarm();
+        var house = farm.GetMainFarmHouseEntry();
+        return new JsonObject
+        {
+            ["house"] = new JsonArray(house.X, house.Y),
+            ["cabins"] = new JsonArray(farm.buildings.Where(building => building.isCabin).Select(cabin => (JsonNode)new JsonArray(cabin.tileX.Value, cabin.tileY.Value, cabin.daysOfConstructionLeft.Value)).ToArray()),
+            ["farmhands"] = Game1.getAllFarmhands().Count(),
+            ["things"] = farm.objects.Count() + farm.resourceClumps.Count + farm.terrainFeatures.Values.Count(thing => thing is not StardewValley.TerrainFeatures.Grass),
+            ["isBright"] = Game1.fadeToBlackAlpha <= 0,
+            ["question"] = Game1.activeClickableMenu is DialogueBox { isQuestion: true } box ? box.getCurrentString() : null,
+        };
     }
 
     /// <summary>Do what the "new farm" screen does when you press OK.</summary>

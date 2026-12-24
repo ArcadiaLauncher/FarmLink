@@ -15,8 +15,8 @@ namespace FarmLink.Starter;
 /// <remarks>Only deletes what FarmLink made, file by file: somebody may have put FarmLink.exe right into their Downloads folder.</remarks>
 internal static class Removal
 {
-    private const string ModId = "\"FarmLink.CrossPlay\"";
-    private static readonly string[] Always = ["FarmLink.old.exe", "game-stays-closed.txt", "friends-from-outside.txt", "page-warning-seen.txt", "no-updates.txt", .. Updater.Leftovers], WithTheMod = ["FarmLink.dll", "FarmLink.pdb", "config.json", "manifest.json"];
+    public const string ModId = "\"FarmLink.CrossPlay\"";
+    private static readonly string[] Always = ["FarmLink.old.exe", "game-stays-closed.txt", "friends-from-outside.txt", "page-warning-seen.txt", "no-updates.txt", StreamLogin.FileName, Mailbox.FileName, PhonePlay.ZipName, PhonePlay.ZipName + ".part", .. Updater.Leftovers], WithTheMod = ["FarmLink.dll", "FarmLink.pdb", "config.json", "manifest.json"];
 
     private static string Home => AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     private static string Exe => Assembly.GetExecutingAssembly().Location;
@@ -61,7 +61,7 @@ internal static class Removal
             throw new InvalidOperationException("Stardew Valley is still open.\n\nSave and close it first, then try again.");
 
         // first what needs Windows' permission: without it, everything stays as it is
-        if (StreamSetup.IsThere || PhonePlay.HasRules)
+        if (StreamSetup.IsThere || PhonePlay.HasRules || ExtraScreen.IsAdded)
         {
             ProcessStartInfo settings = new(Exe, "remove-setup" + (StreamSetup.IsTest ? $" \"{StreamSetup.FolderSwitch}{StreamSetup.Folder}\"" : "")) { UseShellExecute = true, Verb = StreamSetup.IsTest ? "" : "runas" };
             try
@@ -80,6 +80,7 @@ internal static class Removal
             foreach (string icon in new[] { Shortcuts.Desktop, Shortcuts.StartMenu })
                 Try(() => { if (Shortcuts.IsRight(icon)) File.Delete(icon); });
             Try(LeaveWindowsList);
+            Try(() => Autostart.IsOn = false);
             DeleteFiles();
             return Directory.GetFileSystemEntries(Home).Where(path => !path.Equals(Exe, StringComparison.OrdinalIgnoreCase)).Select(Path.GetFileName).ToArray();
         });
@@ -95,6 +96,7 @@ internal static class Removal
 
         if (new[] { "web-server.exe", "cloudflared.exe", @"server\invite-key.txt" }.Any(name => File.Exists(Path.Combine(PhonePlay.Folder, name))))
             DeleteFolder(PhonePlay.Folder);
+        DeleteFolder(Installer.Folder);
         foreach (string name in IsModFolder ? Always.Concat(WithTheMod).ToArray() : Always)
             Try(() => File.Delete(Path.Combine(Home, name)));
     }

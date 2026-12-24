@@ -48,12 +48,22 @@ internal static class Outside
                 File.WriteAllText(Switch, "While this file is here, friends in another house can reach the game as long as FarmLink is open.");
             else
                 File.Delete(Switch);
-            openAt = default;
-            timer?.Change(0, 5000);
+            LookNow();
         }
     }
 
-    public static void Start() => timer = new Timer(_ => Work(), null, 0, 5000);
+    public static void Start() => timer = new Timer(_ =>
+    {
+        Work();
+        Mailbox.Keep(IsOn);
+    }, null, 0, 5000);
+
+    /// <summary>Something changed, so don't wait for the next look.</summary>
+    public static void LookNow()
+    {
+        openAt = default;
+        timer?.Change(0, 5000);
+    }
 
     private static void Work()
     {
@@ -63,7 +73,10 @@ internal static class Outside
         {
             if (isOver)
                 return;
-            Tunnel.Keep(IsOn && PhonePlay.IsRunning);
+            bool needsDoor = IsOn && Tunnel.IsAdded && (PhonePlay.IsAdded || Mailbox.HasLink);
+            if (needsDoor)
+                PhoneDoor.Open(PhonePlay.Port, PhonePlay.Port + 1, onlyThisPc: StreamSetup.IsTest || !PhonePlay.IsAdded || !PhonePlay.IsAllowed);
+            Tunnel.Keep(needsDoor); // also while FarmLink only waits: then the door takes nothing but the friend's question
             if (StreamSetup.IsTest && Tunnel.Address != "" && Environment.GetEnvironmentVariable("FARMLINK_TEST_LINK") is { } file && !File.Exists(file))
                 File.WriteAllText(file, Tunnel.Address + PhoneDoor.LinkEnd);
             string now = Router.Network().Home;
@@ -77,7 +90,7 @@ internal static class Outside
                     router = found;
                 (RouterHelps, IsKnown) = (found != null, true);
             }
-            if (!IsOn || router == null)
+            if (!IsOn || Mailbox.IsAsleep || router == null)
             {
                 CloseAll();
                 return;
@@ -90,7 +103,7 @@ internal static class Outside
             Address = router.Outside;
             openAt = DateTime.UtcNow + (IsOpenForXbox ? Longer : TryAgain);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.NetworkInformation.NetworkInformationException) { } // again in a few seconds
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.NetworkInformation.NetworkInformationException or System.Net.Sockets.SocketException) { } // again in a few seconds
         finally { Monitor.Exit(Working); }
     }
 
@@ -133,7 +146,12 @@ internal static class Outside
                 CloseAll();
             }
         }) { IsBackground = true };
+        Thread telling = new(Mailbox.Stop) { IsBackground = true };
         closing.Start();
+        telling.Start();
+        DateTime end = DateTime.UtcNow.AddSeconds(6);
         closing.Join(TimeSpan.FromSeconds(6));
+        if (end - DateTime.UtcNow is { Ticks: > 0 } left)
+            telling.Join(left);
     }
 }

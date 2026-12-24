@@ -5,9 +5,9 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace FarmLink.Starter;
 
@@ -17,21 +17,18 @@ internal static class PhonePlay
 {
     private const string Version = "3.1.1", FileName = "moonlight-web-x86_64-pc-windows-gnu"; // the touch controls are made for this version
     private const string Fingerprint = "12cfba6017092bae179c90f2e6dd41c4509d0ee2a05af378bb7579a0b6f16a29";
-    public const string Download = "https://github.com/MrCreativ3001/moonlight-web-stream/releases/download/v" + Version + "/" + FileName + ".zip";
+    public const string ZipName = "moonlight-web.zip";
+    private const string Download = "https://github.com/MrCreativ3001/moonlight-web-stream/releases/download/v" + Version + "/" + FileName + ".zip";
     private const string PageRule = "FarmLink phone play", PictureRule = "FarmLink phone picture", ZipSwitch = "--zip=";
     private const int DefaultPort = 8087;
-    private static readonly Guid Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
     private static readonly UTF8Encoding NoMark = new(false);
 
     private static bool isAllowed;
-    private static (string Path, DateTime Changed, bool IsRight) lastZip;
     private static Process? server;
     private static string current = "";
     private static readonly Stopwatch sinceStart = new();
     private static readonly object Starting = new();
     private static bool isOver;
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] private static extern string SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid folder, uint flags, IntPtr token);
 
     public static string Folder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone");
     private static string Exe => Path.Combine(Folder, "web-server.exe");
@@ -53,28 +50,22 @@ internal static class PhonePlay
 
     // ----- adding it
 
-    /// <summary>The file in the Downloads folder, if it's there and complete.</summary>
-    public static string? FindZip()
+    /// <summary>Download it from its own page and unpack it.</summary>
+    public static async Task Get(Action<int> tellPercent)
     {
+        string zip = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ZipName);
         try
         {
-            foreach (FileInfo file in new DirectoryInfo(SHGetKnownFolderPath(Downloads, 0, IntPtr.Zero)).GetFiles(FileName + "*.zip").OrderByDescending(file => file.LastWriteTime))
-            {
-                if (lastZip.Path != file.FullName || lastZip.Changed != file.LastWriteTime)
-                    lastZip = (file.FullName, file.LastWriteTime, IsRight(file.FullName));
-                if (lastZip.IsRight)
-                    return file.FullName;
-            }
+            await Starter.Download.Get(Download, Fingerprint, zip, tellPercent);
+            await Task.Run(() => Add(zip));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException) { } // the browser is still writing it
-        return null;
+        finally { File.Delete(zip); }
     }
 
     private static bool IsRight(string zip)
     {
-        using SHA256 sha = SHA256.Create();
         using FileStream file = File.OpenRead(zip);
-        return string.Concat(sha.ComputeHash(file).Select(part => part.ToString("x2"))) == Fingerprint;
+        return Starter.Download.IsRight(file, Fingerprint);
     }
 
     /// <summary>Unpack the downloaded file next to FarmLink. Refuses anything but the version that the controls are made for.</summary>

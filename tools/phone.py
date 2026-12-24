@@ -117,6 +117,7 @@ class Phone:
         self.up(9)
 
     def picture(self, path):
+        Path(path).parent.mkdir(exist_ok=True)
         Path(path).write_bytes(base64.b64decode(self.ask("Page.captureScreenshot", format="png")["data"]))
 
     def close(self):

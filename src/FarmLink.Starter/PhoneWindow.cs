@@ -9,17 +9,19 @@ namespace FarmLink.Starter;
 internal sealed class PhoneWindow : WoodWindow
 {
     private const int Dot = 4, Quiet = 4, TextLeft = 172;
-    private static readonly string[] Steps = ["Connect the phone to your Wi-Fi.", "Point its camera at the code and open the link.", "The phone shows a number. Click \"Type the PIN\" and enter it."];
+    private readonly string[] steps;
 
     private readonly bool[,] code;
     private string warning = "Screenshots don't show this window.";
 
-    public PhoneWindow(int unit, string link, Action typePin) : base(unit, "Play on a phone", 344, 206)
+    public PhoneWindow(int unit, string link, Action? typePin) : base(unit, "Play on a phone", 344, 206)
     {
         this.code = QrCode.Make(link);
+        this.steps = ["Connect the phone to your Wi-Fi.", "Point its camera at the code and open the link.", typePin == null ? "Tap \"Play\" on the phone." : "The phone shows a number. Click \"Type the PIN\" and enter it."];
         this.AccessibleDescription = "Point the phone's camera at the code, or copy the link.";
         this.AddButton("Copy link", 12, 172, 72, () => this.Copy(link));
-        this.AddButton("Type the PIN", TextLeft, 172, 84, typePin);
+        if (typePin != null)
+            this.AddButton("Type the PIN", TextLeft, 172, 84, typePin);
         this.AddDone(262, 172, 70);
     }
 
@@ -40,10 +42,10 @@ internal sealed class PhoneWindow : WoodWindow
             for (int x = 0; x < size; x++)
                 if (this.code[x, y])
                     page.FillRectangle(Brushes.Black, (Left + (x + Quiet) * Dot) * this.Unit, (Top + (y + Quiet) * Dot) * this.Unit, Dot * this.Unit, Dot * this.Unit);
-        for (int i = 0, y = 18; i < Steps.Length; i++)
+        for (int i = 0, y = 18; i < this.steps.Length; i++)
         {
             this.Write(page, $"{i + 1}.", TextLeft, y, isBold: true);
-            y += 14 * Words.Write(page, this.Unit, Steps[i], this.Letters, "#3b1a2c", TextLeft + 14, y, 142) + 8;
+            y += 14 * Words.Write(page, this.Unit, this.steps[i], this.Letters, "#3b1a2c", TextLeft + 14, y, 142) + 8;
         }
         Words.Write(page, this.Unit, this.warning, this.Letters, "#9c1f2e", TextLeft, 138, 158);
     }

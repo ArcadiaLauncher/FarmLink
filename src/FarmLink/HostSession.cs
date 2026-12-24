@@ -1,5 +1,4 @@
 using System.IO;
-using System.Linq;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
@@ -15,12 +14,15 @@ internal sealed class HostSession
     private readonly IMonitor monitor;
     private readonly SavedState state = SavedState.Load();
     private int titleTicks;
+    private bool offersCabin;
 
     public HostSession(IModHelper helper, IMonitor monitor)
     {
         this.monitor = monitor;
         helper.Events.GameLoop.UpdateTicked += this.OnUpdateTicked;
         helper.Events.GameLoop.SaveLoaded += (_, _) => this.OnFarmOpened();
+        helper.Events.Player.Warped += (_, e) => this.offersCabin |= e.IsLocalPlayer && e.NewLocation is Farm && IsHosting() && FriendCabin.IsMissing;
+        helper.Events.GameLoop.OneSecondUpdateTicked += (_, _) => this.OfferCabin();
         helper.Events.GameLoop.Saved += (_, _) => this.RememberFarm(); // a new farm has no save until its first night
     }
 
@@ -48,8 +50,18 @@ internal sealed class HostSession
 
         Game1.options.enableServer = true;
         this.RememberFarm();
-        if (!Game1.getAllFarmhands().Any())
-            Game1.addHUDMessage(new HUDMessage("Your friend needs a cabin. Robin can build one.", HUDMessage.newQuest_type));
+        if (FriendCabin.IsMissing)
+            Game1.addHUDMessage(new HUDMessage("Your friend needs a cabin. Go outside to put one up.", HUDMessage.newQuest_type));
+    }
+
+    /// <summary>Ask about a cabin each time the host comes out onto the farm, until there is one.</summary>
+    private void OfferCabin()
+    {
+        if (!this.offersCabin || !Context.IsPlayerFree || Game1.fadeToBlackAlpha > 0) // a question stops the fading, and the farm would stay black behind it
+            return;
+        this.offersCabin = false;
+        if (Game1.currentLocation is Farm farm && IsHosting() && FriendCabin.IsMissing)
+            FriendCabin.Offer(farm);
     }
 
     private void RememberFarm()

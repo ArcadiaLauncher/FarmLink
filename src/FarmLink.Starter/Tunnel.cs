@@ -29,46 +29,24 @@ internal static class Tunnel
 
     private static string Exe => Path.Combine(PhonePlay.Folder, "cloudflared.exe");
 
-    public static bool IsAdded => File.Exists(Exe);
+    /// <summary>A test has its door on this PC only, and no real tunnel.</summary>
+    private static bool IsPretended => StreamSetup.IsTest && Environment.GetEnvironmentVariable("FARMLINK_TEST_TUNNEL") != null;
+
+    public static bool IsAdded => IsPretended || File.Exists(Exe);
 
     /// <summary>The page's address on the internet, or nothing while there is none.</summary>
-    public static string Address => program is { HasExited: false } && isConnected ? address : "";
+    public static string Address => IsPretended ? $"http://127.0.0.1:{PhonePlay.Port}" : program is { HasExited: false } && isConnected ? address : "";
 
     /// <summary>Download it from Cloudflare's own page on GitHub. Refuses anything but the version that FarmLink was tested with.</summary>
-    public static async Task Add(Action<int> tellPercent)
-    {
-        string part = Exe + ".part";
-        HttpWebRequest request = WebRequest.CreateHttp(Download);
-        request.UserAgent = "FarmLink";
-        using (WebResponse answer = await request.GetResponseAsync())
-        using (Stream from = answer.GetResponseStream())
-        using (FileStream to = File.Create(part))
-        {
-            byte[] piece = new byte[1 << 17];
-            long done = 0;
-            for (int count; (count = await from.ReadAsync(piece, 0, piece.Length)) > 0;)
-            {
-                await to.WriteAsync(piece, 0, count);
-                done += count;
-                tellPercent((int)(100 * done / Math.Max(done, answer.ContentLength)));
-            }
-        }
-        await Task.Run(() =>
-        {
-            using (SHA256 sha = SHA256.Create())
-            using (FileStream file = File.OpenRead(part))
-                if (string.Concat(sha.ComputeHash(file).Select(digit => digit.ToString("x2"))) != Fingerprint)
-                    throw new InvalidOperationException("The download isn't complete or was changed on the way. Please try again.");
-            File.Delete(Exe);
-            File.Move(part, Exe);
-        });
-    }
+    public static Task Add(Action<int> tellPercent) => Starter.Download.Get(Download, Fingerprint, Exe, tellPercent);
 
     /// <summary>Run it as long as it's needed.</summary>
     public static void Keep(bool isNeeded)
     {
         lock (Starting)
         {
+            if (IsPretended)
+                return;
             bool isRunning = program is { HasExited: false };
             if (!isNeeded || !IsAdded)
             {
@@ -83,6 +61,7 @@ internal static class Tunnel
             Children.EndOld(Exe);
             (address, isConnected) = ("", false);
             string settings = Path.Combine(PhonePlay.Folder, "server", "tunnel.yml");
+            Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
             File.WriteAllText(settings, "# Empty on purpose: FarmLink's link has nothing to do with other tunnels on this PC.\n");
             Process started = new()
             {

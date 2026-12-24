@@ -22,27 +22,30 @@ namespace FarmLink.Starter;
 /// </remarks>
 internal sealed class App : Form
 {
-    private const string Guide = "https://farmlinkstardew.vercel.app", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin";
-    private const string SmapiPage = "https://smapi.io", SunshinePage = "https://github.com/LizardByte/Sunshine/releases/latest", ControllerPage = "https://github.com/nefarius/ViGEmBus/releases/latest";
+    private const string Guide = "https://farmlinkstardew.vercel.app", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin"; // Sunshine's own pages
     private const string OpenAgain = "FarmLink.OpenAgain", AskRemove = "FarmLink.Remove";
     private const int PagePort = 47990, PageWidth = 368, PageHeight = 404, Ground = 124, PanelTop = 117, PanelHeight = 222, NoteTop = 342;
-    private const int Rows = 7, Steps = 4, FriendTop = 152, FriendHeight = 58, RareTop = 130, RareHeight = 28; // the first four rows are the setup, the others are the ways to join
-    private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["home", "screens", "router", "key", "pad", "phone", "letter"];
+    private const int Rows = 5, Steps = 2, FriendTop = 152, FriendHeight = 58, RareTop = 130, RareHeight = 28; // the first two rows are the setup, the others are the ways to join
+    private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["screens", "home", "pad", "phone", "letter"];
     private static readonly int ShownAgain = RegisterWindowMessage(OpenAgain), AskedToRemove = RegisterWindowMessage(AskRemove);
-    private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60), UpdateLimit = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60), ScreenLimit = TimeSpan.FromSeconds(20), UpdateLimit = TimeSpan.FromSeconds(6);
 
     public static readonly string Title = StreamSetup.IsTest ? "FarmLink (test)" : "FarmLink"; // a test leaves the window of the real one alone
 
     private readonly int unit;
     private readonly Dictionary<string, Bitmap> pictures = new[] { "logo", "slot", "frame", "note", "tick", "farm-lit" }.Concat(RowPictures).Concat(new[] { "farm-", "soil-", "edge-" }.Select(kind => kind + Season)).ToDictionary(name => name, name => Resources.Picture(name + ".png"));
     private readonly Font text, bold, big;
-    private readonly WoodCheck starts;
+    private readonly WoodCheck starts, waits;
     private readonly WoodButton[] rowButtons = new WoodButton[Rows];
     private readonly WoodButton play, more, page, again, shortcut, show;
     private readonly WoodButton[] rare; // the buttons behind "More", in their order
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private Row[] rows = [];
     private string busy = "", address = "";
+    private readonly NotifyIcon tray;
+    private RingWindow? ring;
+    private DateTime ringUntil; // while a game fills the screen, the question waits until then
+    private bool playsForFriend, isLeaving, hasSaidWaiting;
     private bool isMore, isLooking, isRemoving, wasJustOpened = true, hasLooked, isUpdating, isReplacing, hasInvited, updateFailed;
     private string news = ""; // about updates
     private DateTime newsUntil;
@@ -60,6 +63,8 @@ internal sealed class App : Form
     [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? kind, string title);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int process);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
 
@@ -68,22 +73,33 @@ internal sealed class App : Form
 
     private static string Season => Seasons[DateTime.Now.Month % 12 / 3];
 
-    /// <summary>Open the window, or only the question whether FarmLink should be removed.</summary>
-    public static void Run(bool remove, string[] args)
+    /// <summary>Open the window, or only the question whether FarmLink should be removed or installed.</summary>
+    public static void Run(bool remove, bool isNew, string[] args)
     {
-        bool isUpdated = !remove && Updater.Finish(args);
-        using Mutex only = new(true, @"Local\" + Title, out bool isFirst);
+        bool isUpdated = !remove && !isNew && Updater.Finish(args);
+        using Mutex only = new(true, @"Local\" + Title + (isNew ? ".Install" : ""), out bool isFirst);
+        bool onlyWaits = !remove && !isNew && args.Contains(Updater.WaitSwitch);
         if (!isFirst)
         {
+            if (onlyWaits)
+                return;
             IntPtr open = FindWindow(null, Title);
-            ShowWindow(open, 9); // SW_RESTORE
-            SetForegroundWindow(open);
+            AllowSetForegroundWindow(-1); // any program, because a window that waits next to the clock shows itself
+            if (IsWindowVisible(open))
+            {
+                ShowWindow(open, 9); // SW_RESTORE
+                SetForegroundWindow(open);
+            }
             PostMessage(open, remove ? AskedToRemove : ShownAgain, IntPtr.Zero, IntPtr.Zero);
             return;
         }
+        if (onlyWaits && !(Outside.IsOn && Mailbox.HasLink))
+            return; // nobody could ask
+        Mailbox.IsAsleep = onlyWaits;
         SetProcessDPIAware();
         Application.EnableVisualStyles();
-        Application.Run(remove ? new RemoveWindow(ChooseUnit()) { ShowInTaskbar = true, StartPosition = FormStartPosition.CenterScreen } : new App(isUpdated, args));
+        Application.Run(remove ? new RemoveWindow(ChooseUnit()) { ShowInTaskbar = true, StartPosition = FormStartPosition.CenterScreen }
+            : isNew ? new WelcomeWindow(ChooseUnit()) : new App(isUpdated, args));
     }
 
     private static int ChooseUnit()
@@ -98,7 +114,7 @@ internal sealed class App : Form
 
     private App(bool isUpdated, string[] args)
     {
-        this.wasJustOpened = !args.Contains(Updater.QuietSwitch);
+        this.wasJustOpened = !args.Contains(Updater.QuietSwitch) && !Mailbox.IsAsleep;
         if (args.Contains(Updater.MinimizedSwitch))
             this.WindowState = FormWindowState.Minimized;
         if (isUpdated)
@@ -136,13 +152,14 @@ internal sealed class App : Form
         WoodButton AddRare(string label, int number, Action click) => this.AddButton(label, 254, RareTop + number * RareHeight, 94, 21, click);
         this.rare =
         [
-            AddRare("Website", 0, () => Open(Guide)),
+            AddRare("Check", 0, this.CheckEverything),
             this.show = AddRare("Show", 1, this.ShowAddress),
             this.page = AddRare("Stream page", 2, () => this.OpenPage(SettingsPage)),
             this.again = AddRare("Set up again", 3, this.SetUp),
             this.shortcut = AddRare("Add to desktop", 4, () => Shortcuts.Add(Shortcuts.Desktop)),
             AddRare("Remove", 5, this.Remove),
         ];
+        this.rare[0].AccessibleName = "Check everything";
         this.rare[5].AccessibleName = "Remove FarmLink from this PC";
         this.starts = new(this.unit) { Text = "Open the game with FarmLink", Font = this.text, Checked = !File.Exists(StaysClosed), Bounds = new(20 * this.unit, 304 * this.unit, 176 * this.unit, 17 * this.unit) };
         this.starts.CheckedChanged += (_, _) =>
@@ -153,12 +170,41 @@ internal sealed class App : Form
                 File.WriteAllText(StaysClosed, "While this file is here, FarmLink doesn't open the game by itself.");
         };
         this.Controls.Add(this.starts);
+        this.waits = new(this.unit) { Text = "Wait for my friend", Font = this.text, Checked = Autostart.IsOn, AutoCheck = false, Bounds = new(202 * this.unit, 304 * this.unit, 146 * this.unit, 17 * this.unit) };
+        this.waits.Click += (_, _) => this.ChangeWaiting();
+        this.Controls.Add(this.waits);
+
+        ContextMenuStrip menu = new();
+        menu.Items.Add(new ToolStripMenuItem("Open FarmLink", null, (_, _) => this.WakeUp(false)) { Font = new Font(menu.Font, FontStyle.Bold) });
+        menu.Items.Add("Exit until the next start", null, (_, _) =>
+        {
+            this.isLeaving = true;
+            this.Close();
+        });
+        this.tray = new() { Icon = this.Icon, Text = "FarmLink waits for your friend", ContextMenuStrip = menu, Visible = Mailbox.IsAsleep };
+        this.tray.MouseClick += (_, mouse) =>
+        {
+            if (mouse.Button == MouseButtons.Left)
+                this.WakeUp(false);
+        };
+        this.tray.BalloonTipClicked += (_, _) =>
+        {
+            if (this.ringUntil > DateTime.UtcNow)
+                this.WakeUp(true);
+        };
+        Mailbox.Rang += () =>
+        {
+            if (this.IsHandleCreated)
+                this.BeginInvoke((Action)this.Ring);
+        };
         this.Arrange();
         this.ActiveControl = this.play;
 
         this.timer.Tick += async (_, _) =>
         {
             this.Look();
+            if (this.ringUntil > DateTime.UtcNow && !Autostart.IsScreenBusy)
+                this.ShowRing();
             if (!this.wasJustOpened) // else it's done before the game opens
                 await this.KeepUpToDate();
         };
@@ -166,6 +212,8 @@ internal sealed class App : Form
         this.Shown += (_, _) => this.Look();
         this.timer.Start();
         Outside.Start();
+        if (!Mailbox.IsAsleep)
+            TurnScreen(true);
         try
         {
             if (!Shortcuts.IsRight(Shortcuts.StartMenu))
@@ -178,7 +226,9 @@ internal sealed class App : Form
     /// <summary>A second click on FarmLink's icon only shows this window again, and counts as opening it.</summary>
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == ShownAgain)
+        if (Mailbox.IsAsleep && (m.Msg == ShownAgain || m.Msg == AskedToRemove))
+            this.WakeUp(false);
+        else if (m.Msg == ShownAgain)
         {
             this.wasJustOpened = true;
             this.Look();
@@ -186,6 +236,120 @@ internal sealed class App : Form
         if (m.Msg == AskedToRemove)
             this.BeginInvoke((Action)this.Remove);
         base.WndProc(ref m);
+    }
+
+    // ----- waiting for the friend, next to the clock
+
+    /// <summary>While FarmLink only waits, there is no window.</summary>
+    protected override void SetVisibleCore(bool value)
+    {
+        if (value && Mailbox.IsAsleep)
+        {
+            value = false;
+            if (!this.IsHandleCreated)
+                this.CreateHandle(); // for the messages of a second start
+        }
+        base.SetVisibleCore(value);
+    }
+
+    /// <summary>Close the window and every way into this PC, and wait for the friend's question.</summary>
+    private void Sleep()
+    {
+        Mailbox.IsAsleep = true;
+        this.hasInvited = this.isMore = this.playsForFriend = false;
+        this.Hide();
+        this.tray.Visible = true;
+        Outside.LookNow();
+        TurnScreen(false);
+        if (this.hasSaidWaiting)
+            return;
+        this.hasSaidWaiting = true;
+        this.tray.ShowBalloonTip(8000, "FarmLink waits here", "It tells you when your friend wants to play. Until then, nobody can get in.", ToolTipIcon.None);
+    }
+
+    /// <summary>Show the window and open the ways in, as if FarmLink had just been started.</summary>
+    /// <param name="plays">Whether the farm opens too, because the friend waits for it.</param>
+    private void WakeUp(bool plays)
+    {
+        this.ringUntil = default;
+        this.ring?.Close();
+        if (!Mailbox.IsAsleep)
+            return;
+        Mailbox.WakeUp();
+        Outside.LookNow();
+        TurnScreen(true);
+        this.tray.Visible = false;
+        this.playsForFriend = plays;
+        this.wasJustOpened = true;
+        this.Show();
+        this.WindowState = FormWindowState.Normal;
+        this.Activate();
+        this.Look();
+    }
+
+    private void Ring()
+    {
+        if (!Mailbox.IsAsleep) // the farm's ways are open already
+            return;
+        this.ringUntil = DateTime.UtcNow.AddMinutes(3);
+        if (Autostart.IsScreenBusy)
+            this.tray.ShowBalloonTip(20_000, "Your friend wants to play", "Click here to open the farm.", ToolTipIcon.None);
+        else
+            this.ShowRing();
+    }
+
+    private void ShowRing()
+    {
+        this.ringUntil = default;
+        this.ring?.Close();
+        this.ring = new RingWindow(this.unit, () => this.WakeUp(true)) { Icon = this.Icon };
+        this.ring.Show();
+    }
+
+    private void ChangeWaiting()
+    {
+        if (this.waits.Checked)
+            Autostart.IsOn = false;
+        else if (!Outside.IsOn || !Mailbox.HasLink)
+            MessageBox.Show(this, "Your friend asks on their own page, so they need the link first.\n\nClick \"Back\", turn on \"In another house\" and send your friend the link from \"Invite\".", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        else if (!Tunnel.IsAdded)
+            MessageBox.Show(this, "Your friend's question needs one more free download.\n\nClick \"Back\", then \"Invite\", then \"Get it\".", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        else if (MessageBox.Show(this, "FarmLink then starts with Windows and waits next to the clock. It also goes there when you close this window.\n\nWhile it waits, nobody can get into this PC. Your friend can only ask to play. You get a message, and one click opens the farm.",
+                Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK)
+            Autostart.IsOn = true;
+        this.waits.Checked = Autostart.IsOn;
+    }
+
+    private void CheckEverything()
+    {
+        using CheckWindow window = new(this.unit);
+        window.ShowDialog(this);
+    }
+
+    /// <summary>Somebody without a second monitor may have a screen that isn't there. Windows takes a moment for it.</summary>
+    private static Task TurnScreen(bool isOn) => Task.Run(() =>
+    {
+        try { ExtraScreen.Turn(isOn); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception) { } // the check shows that it's missing
+    });
+
+    /// <summary>Add the screen, and let Sunshine use it if everything else is there already.</summary>
+    private void AddScreen()
+    {
+        if (MessageBox.Show(this, "FarmLink can add a screen that isn't there. Your friend's game fills it, and you keep your monitor for yourself.\n\nIt gets the Virtual Display Driver (0.2 MB), a free program by other people, from its own page. Windows asks for permission.\n\n"
+                + "- The screen is only on while FarmLink is open.\n- \"Remove\" takes it away again.\n- Some online games with strict cheat protection may not like such drivers.", Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
+            return;
+        this.Wait("Adding the extra screen...", async () =>
+        {
+            if (!await ExtraScreen.Add(this.Progress))
+                return;
+            for (Stopwatch waiting = Stopwatch.StartNew(); !ExtraScreen.HasSecond && waiting.Elapsed < ScreenLimit;)
+                await Task.Delay(500);
+            if (!ExtraScreen.HasSecond)
+                throw new InvalidOperationException("The extra screen is there, but Windows doesn't show it yet. Restart the PC.");
+            if (Installer.MissingNames == "" && StreamSetup.IsDone)
+                await this.RunSetup(newLogin: false);
+        });
     }
 
     private static string StaysClosed => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "game-stays-closed.txt");
@@ -207,12 +371,12 @@ internal sealed class App : Form
 
     private async void Look()
     {
-        if (this.isLooking || this.isRemoving || (this.hasLooked && this.WindowState == FormWindowState.Minimized))
+        if (this.isLooking || this.isRemoving || Mailbox.IsAsleep || (this.hasLooked && this.WindowState == FormWindowState.Minimized))
             return;
         this.isLooking = this.hasLooked = true;
         try
         {
-            bool hasScreen = Screen.AllScreens.Length > 1;
+            bool hasScreen = ExtraScreen.HasSecond;
             (Row[] found, string home) = await Task.Run(() =>
             {
                 string here = Router.Network().Home;
@@ -229,7 +393,8 @@ internal sealed class App : Form
                 this.rowButtons[i].AccessibleName = $"{found[i].Button}: {found[i].Name}";
                 this.rowButtons[i].Enabled = this.busy == "";
             }
-            this.play.Enabled = found[0].IsReady && this.busy == "";
+            bool hasGame = File.Exists(Program.GamePath);
+            this.play.Enabled = hasGame && this.busy == "";
             this.page.Enabled = this.again.Enabled = StreamSetup.IsInstalled && this.busy == "";
             if (this.IsShowing && DateTime.UtcNow > this.hideAt)
             {
@@ -245,13 +410,13 @@ internal sealed class App : Form
                     await update; // but once the files change, it's a matter of a moment
                 if (this.IsDisposed)
                     return;
-                bool isReady = found[0].IsReady && found[2].IsReady; // while the streaming isn't set up, the game would only be in the way
-                bool opens = this.starts.Checked && isReady && !await Task.Run(() => Program.IsHostPlaying);
+                bool isReady = hasGame && StreamSetup.IsInstalled && StreamSetup.IsRunning && StreamSetup.IsDone; // while the streaming isn't set up, the game would only be in the way
+                bool opens = (this.starts.Checked || this.playsForFriend) && isReady && !await Task.Run(() => Program.IsHostPlaying);
                 if (this.isReplacing)
                     await update;
                 if (this.IsDisposed)
                     return;
-                this.wasJustOpened = false; // from here on, a new version doesn't open the game again
+                this.wasJustOpened = this.playsForFriend = false; // from here on, a new version doesn't open the game again
                 if (opens)
                     this.Play();
             }
@@ -270,7 +435,7 @@ internal sealed class App : Form
             this.rowButtons[i].Visible = !this.isMore && i < this.rows.Length && this.rows[i].Button != "" && (next >= 0 ? i == next : i >= Steps);
         foreach (WoodButton button in this.rare)
             button.Visible = this.isMore;
-        this.starts.Visible = this.isMore;
+        this.starts.Visible = this.waits.Visible = this.isMore;
         this.show.Visible = this.isMore && this.address != "" && !this.IsShowing;
         this.shortcut.Visible = this.isMore && !File.Exists(Shortcuts.Desktop);
         this.more.Text = this.isMore ? "Back" : "More";
@@ -311,7 +476,7 @@ internal sealed class App : Form
             this.Invalidate();
             if (await Task.Run(() => Program.WhileNoGameIsOpen(Updater.Install)))
             {
-                Updater.OpenNew(new[] { isFirst ? "" : Updater.QuietSwitch, isFirst || ActiveForm == this ? "" : Updater.MinimizedSwitch }.Where(part => part != "").ToArray());
+                Updater.OpenNew(new[] { isFirst ? "" : Updater.QuietSwitch, Mailbox.IsAsleep ? Updater.WaitSwitch : isFirst || ActiveForm == this ? "" : Updater.MinimizedSwitch }.Where(part => part != "").ToArray());
                 this.Close(); // without a question, because isReplacing is still set
                 return;
             }
@@ -328,20 +493,17 @@ internal sealed class App : Form
 
     private Row[] Check(bool hasScreen)
     {
-        bool hasGame = File.Exists(Program.GamePath), isInMods = File.Exists(Path.Combine(Path.GetDirectoryName(Program.GamePath)!, "Stardew Valley.dll"));
-        bool done = StreamSetup.IsInstalled && StreamSetup.IsRunning && StreamSetup.IsDone, login = done && StreamSetup.HasLogin;
-        string[] xboxes = login ? StreamSetup.Devices.Where(name => !name.Equals("farmlink", StringComparison.OrdinalIgnoreCase)).ToArray() : []; // that's the phone's page
+        string missing = Installer.MissingNames;
+        bool isReady = missing == "" && StreamSetup.IsRunning && StreamSetup.IsDone && StreamSetup.HasLogin;
+        string[] xboxes = isReady ? StreamSetup.Devices.Where(name => !name.Equals(StreamSetup.PhoneName, StringComparison.OrdinalIgnoreCase)).ToArray() : [];
+        bool isWaiting = isReady && !FriendPlays && StreamLogin.IsXboxWaiting;
         return
         [
-            hasGame || !isInMods ? new("Put FarmLink into the game", "Move the FarmLink folder into the Mods folder of Stardew Valley. Then open FarmLink from there.", hasGame, "Show me how", () => Open(Guide + "/#pc"))
-                : new("Install SMAPI", "Stardew Valley needs this free program to use mods. Download it, open the installer and follow it.", false, "Get SMAPI", () => Open(SmapiPage)),
-            new("Connect a second monitor", "Your friend's game fills it, and you play on the main one. A TV works too. FarmLink sees it as soon as it's on.", hasScreen),
-            !StreamSetup.HasSunshine ? new("Install Sunshine", "This free program sends the game to your friend. On its page, under Assets, take the file that ends in Windows-AMD64-installer.msi.", false, "Open the page", () => Open(SunshinePage))
-                : !StreamSetup.HasControllers ? new("Install ViGEmBus", "This free program brings in your friend's controller. On its page, under Assets, take the file that ends in .exe.", false, "Open the page", () => Open(ControllerPage))
-                : new("Set up the streaming", "One click does it. It takes about a minute. When Windows asks for permission, choose Yes.", done, "Set up", this.SetUp),
-            new("Choose a login", "A page opens in your browser. Choose a name and a password there, and write them down.", login, "Open the page", () => this.OpenPage(SettingsPage)),
-            xboxes.Length > 0 ? new("On an Xbox", "Connected: " + string.Join(", ", xboxes), true, "Add another", () => this.OpenPage(PinPage))
-                : new("On an Xbox", "Choose this PC in Moonlight. Then type the PIN that it shows.", false, "Type the PIN", () => this.OpenPage(PinPage)),
+            new("Connect a second monitor", "Your friend's game fills it, and you play on the main one. A TV works too. FarmLink sees it as soon as it's on.", hasScreen, !hasScreen && ExtraScreen.IsOffered ? "I have only one" : "", this.AddScreen),
+            new("Get everything ready", missing != "" ? $"FarmLink gets {missing} ({Installer.MissingMegabytes} MB) from their own pages and sets them up. They're free. When Windows asks for permission, choose Yes."
+                : "One click sets up the streaming. It takes about a minute. When Windows asks for permission, choose Yes.", isReady, missing != "" ? "Install" : "Set up", this.SetUp),
+            new("On an Xbox", isWaiting ? "An Xbox is waiting. Type the PIN that it shows." : xboxes.Length > 0 ? "Connected: " + string.Join(", ", xboxes) : "Choose this PC in Moonlight. Then type the PIN that it shows.",
+                xboxes.Length > 0, xboxes.Length > 0 && !isWaiting ? "Add another" : "Type the PIN", this.ConnectXbox),
         ];
     }
 
@@ -350,15 +512,14 @@ internal sealed class App : Form
     {
         const string Name = "On a phone";
         if (!PhonePlay.IsAdded)
-            return PhonePlay.FindZip() is { } zip ? new(Name, "It's downloaded. One more click, then choose Yes.", false, "Add it", () => this.AddPhone(zip))
-                : new(Name, "In its browser, with touch controls. Needs a free download.", false, "Get it", this.GetPhone);
+            return new(Name, "In its browser, with touch controls. Needs a free download.", false, "Get it", this.GetPhone);
         if (!PhonePlay.IsAllowed)
             return new(Name, "One more click. When Windows asks for permission, choose Yes.", false, "Allow", () => this.Wait("Asking Windows...", this.AllowPhone));
         try { PhonePlay.Start(FriendPlays); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception) { return new(Name, "It didn't start.", false, "Why?", () => this.Say(ex.Message)); }
         return new(Name, home == "" ? "This PC has no network." : "Scan the code with the phone's camera.", home != "", "Show code", () =>
         {
-            using PhoneWindow window = new(this.unit, $"http://{home}:{PhonePlay.Port}{PhoneDoor.LinkEnd}", () => this.OpenPage(PinPage));
+            using PhoneWindow window = new(this.unit, $"http://{home}:{PhonePlay.Port}{PhoneDoor.LinkEnd}", StreamLogin.IsOurs ? null : () => this.OpenPage(PinPage));
             window.ShowDialog(this);
         });
     }
@@ -370,11 +531,11 @@ internal sealed class App : Form
         if (!isReady || !Outside.IsKnown)
             return new(Name, "One moment...", false);
         if (!Outside.IsOn)
-            return new(Name, "One click, then you can send your friend an invite.", false, "Turn on", this.TurnOnOutside);
-        return new(Name, "Send your friend an invite. Leave FarmLink open while they play.", true, "Invite", () =>
+            return new(Name, "One click, then you can send your friend a link.", false, "Turn on", this.TurnOnOutside);
+        return new(Name, "Your friend's link never changes. Leave FarmLink open while they play.", true, "Invite", () =>
         {
             this.hasInvited = true;
-            using InviteWindow window = new(this.unit, () => this.OpenPage(PinPage), () => Open(Guide + "/#far"));
+            using InviteWindow window = new(this.unit, () => Open(Guide + "/#far"));
             window.ShowDialog(this);
         });
     }
@@ -387,24 +548,79 @@ internal sealed class App : Form
         await Task.Run(() => starter.WaitForExit()); // it shows its own message if something goes wrong
     });
 
+    /// <summary>Install what is missing and set up the streaming, all in one go.</summary>
     private void SetUp()
     {
-        if (StreamSetup.HasOtherSettings && MessageBox.Show(this, "Sunshine gets new settings for Stardew Valley, and other games disappear from its list.\n\nA copy of the old settings stays in Sunshine's config folder, with names that end in .before-farmlink.",
+        if (StreamSetup.HasSunshine && StreamSetup.HasOtherSettings && MessageBox.Show(this, "Sunshine gets new settings for Stardew Valley, and other games disappear from its list.\n\nA copy of the old settings stays in Sunshine's config folder, with names that end in .before-farmlink.",
                 Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
             return;
-        this.Wait("Setting up. This takes about a minute...", async () =>
+        this.Wait("Getting everything ready...", async () =>
         {
-            Program.SetModSetting("FriendSoundOutput", HostSound.Exists(StreamSetup.SteamSpeakers) ? StreamSetup.SteamSpeakers : "");
-            int result;
             try
             {
-                using Process setup = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "setup") { UseShellExecute = true, Verb = "runas" })!;
-                result = await Task.Run(() => { setup.WaitForExit(); return setup.ExitCode; });
+                if (Installer.MissingNames != "")
+                    await Installer.Prepare(this.Progress);
+                await this.RunSetup(newLogin: !StreamSetup.HasLogin);
             }
-            catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return; } // the user clicked No
-            if (result != 0)
-                this.Say("The setup didn't work.\n\n" + StreamSetup.LastNote);
+            finally { Installer.CleanUp(); }
         });
+    }
+
+    private void Progress(string text)
+    {
+        this.busy = text;
+        this.Invalidate();
+    }
+
+    /// <summary>The part of the setup for which Windows asks for permission.</summary>
+    private async Task RunSetup(bool newLogin)
+    {
+        if (FriendPlays)
+            throw new InvalidOperationException("Your friend is playing, and this would end their game. Try again when they have stopped.");
+        this.Progress("Setting up. This takes about a minute...");
+        Program.SetModSetting("FriendSoundOutput", HostSound.Exists(StreamSetup.SteamSpeakers) ? StreamSetup.SteamSpeakers : "");
+        string arguments = $"install \"{Installer.FromSwitch}{Installer.Folder}\"" + (newLogin ? $" {StreamLogin.PasswordSwitch}{StreamLogin.Renew()}" : "") + StreamSetup.TestSwitches;
+        int result = -1;
+        try
+        {
+            using Process setup = Process.Start(new ProcessStartInfo(Application.ExecutablePath, arguments) { UseShellExecute = true, Verb = StreamSetup.IsTest ? "" : "runas" })!;
+            result = await Task.Run(() => { setup.WaitForExit(); return setup.ExitCode; });
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return; } // the user clicked No
+        finally
+        {
+            if (newLogin && result != 0)
+                StreamLogin.Forget(); // Sunshine may not have got it
+        }
+        if (result != 0)
+            this.Say(Installer.Explain(result));
+    }
+
+    /// <summary>Type an Xbox's PIN right here. Somebody who made a login for Sunshine before can keep it and use Sunshine's page.</summary>
+    private void ConnectXbox()
+    {
+        if (StreamLogin.IsOurs)
+        {
+            this.ShowPinWindow();
+            return;
+        }
+        DialogResult answer = MessageBox.Show(ActiveForm ?? this, "FarmLink can take the PIN right here, so you don't need Sunshine's page any more.\n\nFor that, Sunshine gets a new login that FarmLink keeps. Your old login stops working. Connected devices stay.\n\n"
+            + "Yes: change the login (Windows asks for permission)\nNo: open Sunshine's page as before", Title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+        if (answer == DialogResult.No)
+            this.OpenPage(PinPage);
+        if (answer == DialogResult.Yes)
+            this.Wait("Setting up...", async () =>
+            {
+                await this.RunSetup(newLogin: true);
+                if (StreamLogin.IsOurs)
+                    this.ShowPinWindow();
+            });
+    }
+
+    private void ShowPinWindow()
+    {
+        using PinWindow window = new(this.unit);
+        window.ShowDialog(ActiveForm ?? this);
     }
 
     /// <summary>Ask, take FarmLink off this PC and close.</summary>
@@ -444,17 +660,16 @@ internal sealed class App : Form
 
     private void GetPhone()
     {
-        if (MessageBox.Show(this, "1. Your browser downloads Moonlight Web (15 MB). It's a free program by other people that sends the game to a phone's browser.\n2. When it's done, come back here and click \"Add it\".",
+        if (MessageBox.Show(this, "FarmLink gets Moonlight Web (15 MB) from its own page. It's a free program by other people that sends the game to a phone's browser.\n\nThen Windows asks for permission, so that phones in your home can reach this PC. Choose Yes.",
                 Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK)
-            Open(PhonePlay.Download);
+            this.Wait("Getting Moonlight Web...", async () =>
+            {
+                await PhonePlay.Get(percent => this.Progress($"Getting Moonlight Web: {percent}%"));
+                Outside.PhoneWasAdded();
+                this.Progress("Asking Windows...");
+                await this.AllowPhone();
+            });
     }
-
-    private void AddPhone(string zip) => this.Wait("Adding it. Windows asks for permission...", async () =>
-    {
-        await Task.Run(() => PhonePlay.Add(zip));
-        Outside.PhoneWasAdded();
-        await this.AllowPhone();
-    });
 
     private async Task AllowPhone()
     {
@@ -476,8 +691,17 @@ internal sealed class App : Form
             e.Cancel = true;
         if (e.Cancel)
             return;
+        if (e.CloseReason == CloseReason.UserClosing && !this.isReplacing && !this.isRemoving && !this.isLeaving && !Mailbox.IsAsleep && Autostart.IsOn && Outside.IsOn && Mailbox.HasLink)
+        {
+            e.Cancel = true;
+            this.Sleep();
+            return;
+        }
         this.timer.Stop();
+        this.tray.Dispose();
         this.Hide();
+        if (!this.isReplacing)
+            TurnScreen(false).Wait(ScreenLimit);
         Outside.Stop();
     }
 
@@ -501,13 +725,15 @@ internal sealed class App : Form
                 this.Say("The streaming program doesn't answer. Click \"More\", then \"Set up again\", or restart the PC.");
                 return;
             }
-            if (!StreamSetup.HasLogin || !File.Exists(SeenWarning))
+            string first = File.Exists(SeenWarning) ? "" : "Your browser shows a warning first, such as \"Privacy error\". That's normal, because the page is on your own PC.\n\n1. Click \"Advanced\" (or \"Help me understand\").\n2. Click the link that ends with \"localhost (unsafe)\".\n\n";
+            if (StreamLogin.IsOurs)
             {
-                MessageBox.Show(this, "Your browser shows a warning first, such as \"Privacy error\". That's normal, because the page is on your own PC.\n\n1. Click \"Advanced\" (or \"Help me understand\").\n2. Click the link that ends with \"localhost (unsafe)\"."
-                    + (StreamSetup.HasLogin ? "" : "\n3. Choose a user name and a password, and write them down."), Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                if (StreamSetup.HasLogin)
-                    File.WriteAllText(SeenWarning, "");
+                Clipboard.SetDataObject(StreamLogin.Password!, true, 10, 100);
+                first += $"The user name is {StreamLogin.User}. Its password is in your clipboard now, so just paste it.";
             }
+            if (first != "")
+                MessageBox.Show(this, first.Trim(), Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            File.WriteAllText(SeenWarning, "");
             Open(address);
         });
     }
@@ -626,7 +852,7 @@ internal sealed class App : Form
     {
         string[] about =
         [
-            "Directions and help", this.address == "" ? "This PC has no network" : "This PC's address: " + (this.IsShowing ? this.address : "hidden"),
+            "Is everything ready?", this.address == "" ? "This PC has no network" : "This PC's address: " + (this.IsShowing ? this.address : "hidden"),
             "Login and devices", "If the streaming stops working", this.shortcut.Visible ? "An icon for FarmLink" : "FarmLink is on your desktop", "Take FarmLink off this PC",
         ];
         for (int i = 0; i < about.Length; i++)

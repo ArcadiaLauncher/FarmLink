@@ -48,6 +48,8 @@ def no_protected_game():
 
 def build(project, version=None, to=None):
     """Build one project and return the folder with its files. The tests can ask for another version, in a folder of its own."""
+    if project == "FarmLink.Starter":
+        build("FarmLink")  # the app contains the mod
     env = os.environ | {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
     folder = ROOT / "src" / project
     result = subprocess.run([MACHINE["dotnet"], "build", str(folder), "-c", "Release", "-v", "quiet", "--disable-build-servers", f"-p:GamePath={GAME}",

@@ -31,6 +31,10 @@ internal static class PhoneDoor
     ];
     private static readonly SemaphoreSlim Room = new(MostPhones);
     private static TcpListener? listener;
+    private static bool isLocal;
+
+    /// <summary>Where the friend's page on the website brings its notes. Every other way needs the invite, and is closed while FarmLink only waits.</summary>
+    public const string FriendPath = "/friend";
     private static string key = "";
 
     /// <summary>The name of the line that tells Moonlight Web who is there. It's different every time, so no other program on this PC can pretend to be the door.</summary>
@@ -62,7 +66,7 @@ internal static class PhoneDoor
         key = fresh;
     }
 
-    private static string Random(int length)
+    public static string Random(int length)
     {
         byte[] bytes = new byte[length];
         using (RandomNumberGenerator random = RandomNumberGenerator.Create())
@@ -78,13 +82,14 @@ internal static class PhoneDoor
     /// <summary>Start listening. Devices in the house need the rule in Windows' firewall for it.</summary>
     public static void Open(int port, int inner, bool onlyThisPc)
     {
-        if (listener != null)
+        if (listener != null && (onlyThisPc || !isLocal))
             return;
+        listener?.Stop(); // the phone part was added, so now the house may come in too
         _ = Key;
         TcpListener opened = new(onlyThisPc ? IPAddress.Loopback : IPAddress.Any, port) { ExclusiveAddressUse = true };
         KeepToMyself(opened.Server);
         opened.Start();
-        listener = opened;
+        (listener, isLocal) = (opened, onlyThisPc);
         Task.Run(async () =>
         {
             while (true)
@@ -141,6 +146,32 @@ internal static class PhoneDoor
         string path = first[1].Split('?')[0];
         string Value(string name) => lines.Skip(1).Where(line => line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)).Select(line => line.Substring(name.Length + 1).Trim()).FirstOrDefault() ?? "";
 
+        if (path == FriendPath)
+        {
+            if (first[0] != "POST" || !int.TryParse(Value("Content-Length"), out int size) || size is < 1 or > Mailbox.LongestNote || Value("Transfer-Encoding") != "")
+            {
+                await Say(outside, "404 Not Found", "This page doesn't exist.");
+                return;
+            }
+            using (Timer tooSlow = new(_ => phone.Close(), null, 10_000, Timeout.Infinite))
+            {
+                while (have < end + size && have < start.Length)
+                {
+                    int count = await outside.ReadAsync(start, have, start.Length - have);
+                    if (count == 0)
+                        return;
+                    have += count;
+                }
+            }
+            bool isFriend = have == end + size && Mailbox.Take(Encoding.ASCII.GetString(start, end, size));
+            await Send(outside, isFriend ? "200 OK" : "403 Forbidden", [], "Access-Control-Allow-Origin: *" + Line); // the page is on another website
+            return;
+        }
+        if (Mailbox.IsAsleep)
+        {
+            await Say(outside, "403 Forbidden", "FarmLink isn't open. Ask your friend.");
+            return;
+        }
         if (path.StartsWith("/j/"))
         {
             if (first[0] != "GET" || !IsKey(path.Substring(3)))

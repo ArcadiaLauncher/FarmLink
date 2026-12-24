@@ -22,11 +22,11 @@ async function ask(path, { method = "GET", json } = {}) {
   let answer;
   try {
     answer = await fetch(`api${path}`, { method, credentials: "include", cache: "no-store", headers: json ? { "Content-Type": "application/json" } : {}, body: json && JSON.stringify(json) });
-  } catch { throw new Problem(isAtHome ? "The PC doesn't answer. Is FarmLink open there, and is this phone in the same Wi-Fi?" : "The PC doesn't answer. Is FarmLink open there? After it was closed, you need a new link."); }
+  } catch { throw new Problem(isAtHome ? "The PC doesn't answer. Is FarmLink open there, and is this phone in the same Wi-Fi?" : "The PC doesn't answer. Is FarmLink open there? If it was closed in between, open your friend's link again."); }
   if (answer.status === 401 || answer.status === 403) throw new Problem("This invite is no longer valid. Ask your friend for a new one.");
-  if (answer.status >= 520 || answer.status === 502) throw new Problem("The PC doesn't answer. Is FarmLink open there? After it was closed, you need a new link.");
+  if (answer.status >= 520 || answer.status === 502) throw new Problem("The PC doesn't answer. Is FarmLink open there? If it was closed in between, open your friend's link again.");
   if (!answer.ok) throw new Problem(path.startsWith("/host") || path.startsWith("/apps")
-    ? "Sunshine doesn't answer on the PC. Open FarmLink there and look at step 1."
+    ? "Sunshine doesn't answer on the PC. Open FarmLink there. It says what is missing."
     : `The PC answered with an error (${answer.status}).`);
   return answer;
 }
@@ -54,7 +54,7 @@ async function pair(id) {
     let number;
     try {
       for await (const news of lines(await ask("/pair", { method: "POST", json: { host_id: id } }))) {
-        if (news.Pin) number = setTimeout(() => { $("pin").textContent = news.Pin; show("pair"); }, 800); // a refusal comes sooner
+        if (news.Pin) number = setTimeout(() => { $("pin").textContent = news.Pin; show("pair"); }, 4000); // FarmLink usually types it by itself before that
         else if (news.Paired) return;
         else if (Date.now() - begun > 5000) throw new Problem("The number didn't fit, or nobody typed it in time.");
       }
@@ -79,7 +79,7 @@ async function begin() {
     const { host } = await (id === null
       ? ask("/host", { method: "POST", json: { address: "127.0.0.1", http_port: null } })
       : ask(`/host?host_id=${id}`)).then((answer) => answer.json());
-    if (host.server_state === null) throw new Problem("Sunshine isn't running on the PC. Open FarmLink there and look at step 1.");
+    if (host.server_state === null) throw new Problem("Sunshine isn't running on the PC. Open FarmLink there. It says what is missing.");
     if (host.paired !== "Paired") await pair(host.host_id);
     const { apps } = await (await ask(`/apps?host_id=${host.host_id}`)).json();
     const game = apps.find((app) => app.title === GAME);

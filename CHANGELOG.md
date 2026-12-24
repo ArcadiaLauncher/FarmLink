@@ -3,6 +3,20 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+### Added
+- FarmLink puts itself into the game. Open `FarmLink.exe` right in the zip file and click "Install"; it finds Stardew Valley from Steam or GOG.
+- One button installs SMAPI, Sunshine and ViGEmBus and sets them up. Windows asks once for permission.
+- The PIN of an Xbox is typed in FarmLink, which connects as soon as all four digits are there. Sunshine's web page isn't needed any more, and nobody has to make up a login for it.
+- A farm without a cabin: when you go outside, the game offers to put one near your house, free and at once.
+- One link for your friend that never changes. It opens a page that shows the steps for a phone or an Xbox, with the current address, and takes the Xbox's number, so you don't have to type anything.
+- "Wait for my friend" under "More": FarmLink starts with Windows and waits next to the clock, where nobody can play yet. Your friend can ask to play, and one click opens the farm.
+- "Check" under "More" looks at the game, the second screen, the streaming, the graphics card, the controller, the sound, the network and the way in from outside, and says in plain words what to do.
+### Changed
+- A phone needs no PIN any more. The link or the code is enough.
+- "Get it" at "On a phone" downloads and adds the phone part by itself.
+- The setup has two steps instead of four, and the directions on the website are much shorter.
+
 ## [0.10.1] - 2026-12-24
 ### Fixed
 - On an iPhone, the picture could slide up behind Safari's bar, so that half of the game was off the screen. The page now stays where it is.
