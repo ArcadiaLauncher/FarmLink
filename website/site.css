@@ -158,6 +158,8 @@ summary::-webkit-details-marker { display: none; }
 summary::before { content: "+"; width: 14px; color: #a3121f; }
 details[open] summary::before { content: "-"; }
 details p { padding: 0 0 16px 26px; }
+details ol { padding: 0 0 16px 52px; }
+details li { margin-bottom: 8px; }
 
 footer { padding-bottom: 130px; }
 footer .panel { margin-bottom: 0; }

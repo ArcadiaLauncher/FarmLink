@@ -6,7 +6,7 @@ Play Stardew Valley co-op with a friend on Xbox. A second copy of the game runs 
 
 **[Download](https://github.com/ArcadiaLauncher/FarmLink/releases/latest/download/FarmLink.zip)**: unzip it into the game's `Mods` folder and open `FarmLink.exe`. **[The website](https://farmlinkstardew.vercel.app)** has the steps for the PC and for the Xbox.
 
-**Status:** 0.5.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
+**Status:** 0.6.0, an early version. Two players on one farm are tested on one PC. Playing from a real Xbox is still being tested.
 **Needs:** Windows, Stardew Valley 1.6.15, SMAPI 4.1 or newer (tested with 4.5.2), a second monitor, [Sunshine](https://github.com/LizardByte/Sunshine) and [ViGEmBus](https://github.com/nefarius/ViGEmBus).
 
 FarmLink is made by fans. It isn't made or approved by ConcernedApe or Microsoft.
@@ -38,9 +38,19 @@ If the friend's controller is gone for 2 minutes, because the connection dropped
 
 The row "Play on a phone" in FarmLink adds [Moonlight Web](https://github.com/MrCreativ3001/moonlight-web-stream) 3.1.1 (GPL-3.0, by MrCreativ3001 and others; you download it from its own page) and puts FarmLink's start page and touch controls into it. It runs as long as FarmLink is open, in `Mods/FarmLink/phone`, and needs no app on the phone.
 
-- It only works in your home network: "Add it" opens Windows' firewall for devices there and for nobody else. The page has no encryption, so never forward its port (8087) in your router.
+- At home, the phone's camera opens the page with "Show code". "Add it" opens Windows' firewall for the page to devices in your home network only. The page has no encryption there, so never forward its port (8087) in your router.
+- The code and the invite link contain a secret key. Without it, the page shows nothing. "New link" makes a new key.
 - The touch controls act as a controller. The mouse and the keyboard of the PC stay closed for the phone.
 - They hide while a real controller is used on the phone.
+
+## A friend in another house
+
+The row "Friend in another house" is off until you turn it on. Then, while FarmLink is open:
+
+- **Xbox:** FarmLink asks your router to lead Sunshine's six ports to this PC (UPnP), for 10 minutes at a time. They close when you close FarmLink, or by themselves after a crash. "Copy address" copies your internet address for Moonlight.
+- **Phone:** "Copy link" copies an encrypted link (https) that doesn't contain your address. It's made by [cloudflared](https://github.com/cloudflare/cloudflared) 2026.12.2 (Apache-2.0, by Cloudflare), which FarmLink downloads after asking you. [Cloudflare's terms](https://www.cloudflare.com/website-terms/) apply. The page travels through Cloudflare; the picture goes straight from your PC to the phone, and through Cloudflare only if nothing else works. The link is new each time FarmLink is opened, and Cloudflare promises no uptime for such links.
+
+Every new device also needs a PIN that you type on the PC. FarmLink never shows your internet address, and windows with your home address are left out of screenshots and streams (Windows 10 version 2004 or newer). To make the connection, your friend's device does learn your address, as with most games without a server of their own.
 
 ## Settings
 

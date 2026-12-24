@@ -15,6 +15,17 @@ function show() {
   if (wanted) document.getElementById("guide").scrollIntoView();
 }
 addEventListener("hashchange", show);
+
+// A link to one of the answers opens it.
+function unfold() {
+  const answer = [...document.querySelectorAll("details[id]")].find(one => "#" + one.id === location.hash);
+  if (!answer) return;
+  answer.open = true;
+  answer.scrollIntoView({ behavior: "instant" }); // a smooth way there stops when the page changes
+}
+addEventListener("hashchange", unfold);
+addEventListener("load", unfold);
+
 document.querySelector("[role=tablist]").addEventListener("keydown", event => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
   const at = tabs.indexOf(document.activeElement);

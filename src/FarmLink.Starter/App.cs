@@ -7,7 +7,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
 using System.Linq;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -22,8 +21,8 @@ internal sealed class App : Form
 {
     private const string Guide = "https://farmlinkstardew.vercel.app", SettingsPage = "https://localhost:47990", PinPage = SettingsPage + "/pin";
     private const string Later = "Comes after the step above.", OpenAgain = "FarmLink.OpenAgain";
-    private const int PagePort = 47990, PageWidth = 368, PageHeight = 365, Ground = 124, RowTop = 126, RowHeight = 27, Rows = 6;
-    private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["home", "screens", "router", "key", "pad", "phone"];
+    private const int PagePort = 47990, PageWidth = 368, PageHeight = 392, Ground = 124, RowTop = 126, RowHeight = 27, Rows = 7, NoteTop = 321;
+    private static readonly string[] Seasons = ["winter", "spring", "summer", "fall"], RowPictures = ["home", "screens", "router", "key", "pad", "phone", "letter"];
     private static readonly int ShownAgain = RegisterWindowMessage(OpenAgain);
     private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(60);
 
@@ -34,11 +33,12 @@ internal sealed class App : Form
     private readonly Font text, bold;
     private readonly WoodCheck starts;
     private readonly WoodButton[] rowButtons = new WoodButton[Rows];
-    private readonly WoodButton play, page, site, help, shortcut;
+    private readonly WoodButton play, page, site, help, shortcut, show;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private Row[] rows = [];
     private string busy = "", address = "";
     private bool isLooking, wasJustOpened = true;
+    private DateTime hideAt; // until then, the address is on the screen
 
     /// <summary>One thing that has to be ready.</summary>
     private sealed class Row(string name, string detail, bool isReady, string button = "", Action? click = null, bool isExtra = false)
@@ -93,7 +93,7 @@ internal sealed class App : Form
         this.DoubleBuffered = true;
         this.ClientSize = new Size(this.unit * PageWidth, this.unit * PageHeight);
 
-        this.play = this.AddButton("Play", 124, 312, 120, 27, this.Play);
+        this.play = this.AddButton("Play", 124, 339, 120, 27, this.Play);
         this.play.Font = Resources.PixelFont(20 * this.unit, FontStyle.Bold);
         for (int i = 0; i < Rows; i++)
         {
@@ -101,11 +101,13 @@ internal sealed class App : Form
             this.rowButtons[i] = this.AddButton("", 272, RowTop + 4 + i * RowHeight, 78, 19, () => this.rows[number].Click?.Invoke());
             this.rowButtons[i].Visible = false;
         }
-        this.page = this.AddButton("Stream page", 8, 316, 80, 19, () => this.OpenPage(SettingsPage));
-        this.shortcut = this.AddButton("Add to desktop", 8, 340, 80, 19, () => Shortcuts.Add(Shortcuts.Desktop));
-        this.site = this.AddButton("Website", 280, 316, 80, 19, () => Open(Guide));
-        this.help = this.AddButton("Help", 280, 340, 80, 19, () => Open(Guide + "/#help"));
-        this.starts = new(this.unit) { Text = "Open the game with FarmLink", Font = this.text, Checked = !File.Exists(StaysClosed), Bounds = new(96 * this.unit, 343 * this.unit, 176 * this.unit, 17 * this.unit) };
+        this.page = this.AddButton("Stream page", 8, 343, 80, 19, () => this.OpenPage(SettingsPage));
+        this.shortcut = this.AddButton("Add to desktop", 8, 367, 80, 19, () => Shortcuts.Add(Shortcuts.Desktop));
+        this.site = this.AddButton("Website", 280, 343, 80, 19, () => Open(Guide));
+        this.help = this.AddButton("Help", 280, 367, 80, 19, () => Open(Guide + "/#help"));
+        this.show = this.AddButton("Show", 243, NoteTop + 1, 48, 14, this.ShowAddress);
+        this.show.Visible = false;
+        this.starts = new(this.unit) { Text = "Open the game with FarmLink", Font = this.text, Checked = !File.Exists(StaysClosed), Bounds = new(96 * this.unit, 370 * this.unit, 176 * this.unit, 17 * this.unit) };
         this.starts.CheckedChanged += (_, _) =>
         {
             if (this.starts.Checked)
@@ -120,6 +122,7 @@ internal sealed class App : Form
         this.Activated += (_, _) => this.Look();
         this.Shown += (_, _) => this.Look();
         this.timer.Start();
+        Outside.Start();
         if (!StreamSetup.IsTest)
         {
             try
@@ -169,8 +172,9 @@ internal sealed class App : Form
             string screen = Screen.AllScreens.Length > 1 ? "Your friend's game will fill it." : "";
             (Row[] found, string home) = await Task.Run(() =>
             {
-                string here = HomeAddress();
-                return (this.Check(screen).Append(this.CheckPhone(here)).ToArray(), here);
+                string here = Router.Network().Home;
+                Row[] steps = this.Check(screen);
+                return (steps.Append(this.CheckPhone(here)).Append(this.CheckOutside(steps[3].IsReady)).ToArray(), here);
             });
             if (this.IsDisposed)
                 return;
@@ -185,6 +189,12 @@ internal sealed class App : Form
             }
             this.play.Enabled = found[0].IsReady && this.busy == "";
             this.page.Enabled = StreamSetup.IsInstalled;
+            if (this.IsShowing && DateTime.UtcNow > this.hideAt)
+            {
+                this.hideAt = default;
+                Screenshots.Allow(this);
+            }
+            this.show.Visible = this.busy == "" && !FriendPlays && home != "" && !this.IsShowing;
             this.shortcut.Visible = !File.Exists(Shortcuts.Desktop);
             this.AccessibleDescription = string.Join(" ", found.Select(row => $"{row.Name}: {(row.IsReady ? "ready" : "not ready")}. {row.Detail}"));
             this.Invalidate();
@@ -229,23 +239,31 @@ internal sealed class App : Form
                 : new(Name, "Extra: touch controls in its browser.", false, "Get it", this.GetPhone, isExtra: true);
         if (!PhonePlay.IsAllowed)
             return new(Name, "One click. Windows asks for permission.", false, "Allow", () => this.Wait("Asking Windows...", this.AllowPhone), isExtra: true);
-        try { PhonePlay.Start(); }
+        try { PhonePlay.Start(FriendPlays); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception) { return new(Name, "It didn't start.", false, "Why?", () => this.Say(ex.Message), isExtra: true); }
-        string page = $"{home}:{PhonePlay.Port}";
-        return new(Name, home == "" ? "This PC has no network." : "Open " + page, home != "", "Show code", () =>
+        return new(Name, home == "" ? "This PC has no network." : "Ready for phones in your home.", home != "", "Show code", () =>
         {
-            using PhoneWindow window = new(this.unit, page, () => this.OpenPage(PinPage));
+            using PhoneWindow window = new(this.unit, $"http://{home}:{PhonePlay.Port}{PhoneDoor.LinkEnd}", () => this.OpenPage(PinPage));
             window.ShowDialog(this);
         }, isExtra: true);
     }
 
-    /// <summary>This PC's address inside the house, which Moonlight asks for if it doesn't find the PC by itself.</summary>
-    private static string HomeAddress() => NetworkInterface.GetAllNetworkInterfaces()
-        .Where(network => network.OperationalStatus == OperationalStatus.Up)
-        .Select(network => network.GetIPProperties())
-        .Where(network => network.GatewayAddresses.Any(gateway => gateway.Address.AddressFamily == AddressFamily.InterNetwork))
-        .SelectMany(network => network.UnicastAddresses)
-        .FirstOrDefault(unicast => unicast.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString() ?? "";
+    /// <summary>Playing from another house. The router is only mentioned if it doesn't open the way by itself.</summary>
+    private Row CheckOutside(bool isReady)
+    {
+        const string Name = "Friend in another house";
+        if (!isReady)
+            return new(Name, Later, false, isExtra: true);
+        if (!Outside.IsKnown)
+            return new(Name, "One moment...", false, isExtra: true);
+        if (!Outside.IsOn)
+            return new(Name, "Extra: one click, then send an invite.", false, "Turn on", this.TurnOnOutside, isExtra: true);
+        return new(Name, "On, as long as FarmLink is open.", true, "Invite", () =>
+        {
+            using InviteWindow window = new(this.unit, () => this.OpenPage(PinPage), () => Open(Guide + "/#far"));
+            window.ShowDialog(this);
+        }, isExtra: true);
+    }
 
     // ----- what the buttons do
 
@@ -275,6 +293,26 @@ internal sealed class App : Form
         });
     }
 
+    private void TurnOnOutside()
+    {
+        if (MessageBox.Show(this, "Your friend can then play from their own home. While FarmLink is open, the internet can reach the friend's game on this PC. Closing FarmLink ends that.\n\nNobody gets in without an invite from you: a new Xbox or phone also needs a PIN that you type here.\n\nIf you share the internet with your family, ask first.",
+                Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK)
+            Outside.IsOn = true;
+    }
+
+    /// <summary>Show this PC's address for a moment. Screenshots and streams don't get it.</summary>
+    private void ShowAddress()
+    {
+        if (!Screenshots.Forbid(this) && MessageBox.Show(this, "This version of Windows can't keep the address out of screenshots and streams. Show it anyway?", Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.No)
+        {
+            Screenshots.Allow(this);
+            return;
+        }
+        this.hideAt = DateTime.UtcNow.AddSeconds(20);
+    }
+
+    private bool IsShowing => this.hideAt != default;
+
     private void GetPhone()
     {
         if (MessageBox.Show(this, "Your browser downloads Moonlight Web (15 MB). It's a free program by other people that sends the game to a phone's browser. FarmLink adds the touch controls.\n\nWhen the download is done, come back here and click \"Add it\".",
@@ -285,6 +323,7 @@ internal sealed class App : Form
     private void AddPhone(string zip) => this.Wait("Adding it. Windows asks for permission...", async () =>
     {
         await Task.Run(() => PhonePlay.Add(zip));
+        Outside.PhoneWasAdded();
         await this.AllowPhone();
     });
 
@@ -303,9 +342,14 @@ internal sealed class App : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
-        if (e.CloseReason == CloseReason.UserClosing && PhonePlay.IsRunning && FriendPlays
-            && MessageBox.Show(this, "Your friend is playing. If they use a phone, closing FarmLink ends their game.\n\nClose it anyway?", Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.No)
+        if (e.CloseReason == CloseReason.UserClosing && (PhonePlay.IsRunning || Outside.IsOpenForXbox) && FriendPlays
+            && MessageBox.Show(this, "Your friend is playing. If they use a phone or are in another house, closing FarmLink ends their game.\n\nClose it anyway?", Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.No)
             e.Cancel = true;
+        if (e.Cancel)
+            return;
+        this.timer.Stop();
+        this.Hide();
+        Outside.Stop();
     }
 
     private static bool FriendPlays
@@ -420,13 +464,13 @@ internal sealed class App : Form
             this.Write(page, row.Detail, this.text, row.IsReady || row.IsExtra || row.Detail == Later ? "#6b3a28" : "#9c1f2e", 50, y + 15);
         }
 
-        string status = this.busy != "" ? this.busy : FriendPlays ? "Your friend is here!" : this.address != "" ? "This PC's address at home: " + this.address : "";
+        string status = this.busy != "" ? this.busy : FriendPlays ? "Your friend is here!" : this.address == "" ? "" : this.IsShowing ? "This PC's address: " + this.address : "This PC's address: hidden";
         if (status == "")
             return;
-        this.Stretch(page, "note", 4, 74, 294, PageWidth - 148, 16);
+        this.Stretch(page, "note", 4, 74, NoteTop, PageWidth - 148, 16);
         using StringFormat centered = new(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center };
         using SolidBrush ink = new(ColorTranslator.FromHtml("#3b1a2c"));
-        page.DrawString(status, this.text, ink, this.ClientSize.Width / 2f, 297 * this.unit, centered);
+        page.DrawString(status, this.text, ink, (this.ClientSize.Width - (this.show.Visible ? 50 * this.unit : 0)) / 2f, (NoteTop + 3) * this.unit, centered);
     }
 
     /// <summary>The golden sign with an exclamation mark: this comes next.</summary>

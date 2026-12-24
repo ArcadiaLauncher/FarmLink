@@ -18,7 +18,7 @@ internal static class PhonePlay
     private const string Version = "3.1.1", FileName = "moonlight-web-x86_64-pc-windows-gnu"; // the touch controls are made for this version
     private const string Fingerprint = "12cfba6017092bae179c90f2e6dd41c4509d0ee2a05af378bb7579a0b6f16a29";
     public const string Download = "https://github.com/MrCreativ3001/moonlight-web-stream/releases/download/v" + Version + "/" + FileName + ".zip";
-    private const string RuleName = "FarmLink phone play", ZipSwitch = "--zip=";
+    private const string PageRule = "FarmLink phone play", PictureRule = "FarmLink phone picture", ZipSwitch = "--zip=";
     private const int DefaultPort = 8087;
     private static readonly Guid Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
     private static readonly UTF8Encoding NoMark = new(false);
@@ -26,24 +26,28 @@ internal static class PhonePlay
     private static bool isAllowed;
     private static (string Path, DateTime Changed, bool IsRight) lastZip;
     private static Process? server;
+    private static string current = "";
     private static readonly Stopwatch sinceStart = new();
-    private static IntPtr job;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] private static extern string SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid folder, uint flags, IntPtr token);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateJobObject(IntPtr security, string? name);
-    [DllImport("kernel32.dll")] private static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] limits, int length);
-    [DllImport("kernel32.dll")] private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
 
-    private static string Folder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone");
+    public static string Folder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "phone");
     private static string Exe => Path.Combine(Folder, "web-server.exe");
-    private static string Pages => Path.Combine(Folder, "static");
+    public static string Pages => Path.Combine(Folder, "static");
     private static string Settings => Path.Combine(Folder, "server", "config.json");
 
     public static bool IsAdded => File.Exists(Exe);
     public static bool IsRunning => server is { HasExited: false };
 
-    /// <summary>The port in its settings, so that somebody can change it there.</summary>
-    public static int Port => File.Exists(Settings) && Regex.Match(File.ReadAllText(Settings), "\"bind_address\"\\s*:\\s*\"[^\"]*:(\\d+)\"") is { Success: true } found ? int.Parse(found.Groups[1].Value) : DefaultPort;
+    /// <summary>The port of the page. Somebody can choose another one in the settings file: there it's one higher, because Moonlight Web listens behind <see cref="PhoneDoor"/>.</summary>
+    public static int Port
+    {
+        get
+        {
+            Match found = Regex.Match(File.Exists(Settings) ? File.ReadAllText(Settings) : "", "\"bind_address\"\\s*:\\s*\"([^\"]*):(\\d+)\"");
+            return !found.Success ? DefaultPort : int.Parse(found.Groups[2].Value) - (found.Groups[1].Value == "127.0.0.1" ? 1 : 0); // before 0.6.0, it was the page's own port
+        }
+    }
 
     // ----- adding it
 
@@ -116,11 +120,18 @@ internal static class PhonePlay
             File.WriteAllText(stream, page, NoMark);
         }
 
-        if (!File.Exists(Settings))
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Settings)!);
-            File.WriteAllText(Settings, Resources.Text("moonlight-web.json").Replace("{port}", DefaultPort.ToString()), NoMark);
-        }
+    }
+
+    /// <summary>Its settings for right now: who may talk to it, and how phones outside of the house reach the picture.</summary>
+    private static string WantedSettings()
+    {
+        string old = File.Exists(Settings) ? File.ReadAllText(Settings) : "";
+        string sunshine = Regex.Match(old, "\"default_http_port\"\\s*:\\s*(\\d+)") is { Success: true } found ? found.Groups[1].Value : "47989";
+        bool isOpen = Outside.IsOn && Outside.IsOpenForPhones && Outside.Address != "";
+        return Resources.Text("moonlight-web.json").Replace("{port}", $"{Port + 1}").Replace("{sunshine}", sunshine).Replace("{line}", PhoneDoor.SecretLine)
+            .Replace("{helpers}", Outside.IsOn && !StreamSetup.IsTest ? "{ \"urls\": [\"stun:stun.cloudflare.com:3478\"] }" : "")
+            .Replace("{ports}", isOpen ? $"{{ \"min\": {Outside.FirstPhonePort}, \"max\": {Outside.LastPhonePort} }}" : "null")
+            .Replace("{outside}", isOpen ? $"{{ \"ips\": [\"{Outside.Address}\"], \"ice_candidate_type\": \"srflx\" }}" : "null");
     }
 
     private static void Write(string resource, string path)
@@ -137,13 +148,15 @@ internal static class PhonePlay
     {
         get
         {
-            if (isAllowed || (File.Exists(Settings) && File.ReadAllText(Settings).Contains("\"127.0.0.1:"))) // then only this PC can reach it, which needs no rule
+            if (isAllowed || StreamSetup.IsTest) // a test only talks to itself, which needs no rule
                 return true;
             try
             {
                 object policy = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2")!)!;
-                object rules = Get(policy, "Rules")!, rule = rules.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, rules, [RuleName])!;
-                isAllowed = string.Equals((string?)Get(rule, "ApplicationName"), Exe, StringComparison.OrdinalIgnoreCase);
+                object rules = Get(policy, "Rules")!;
+                bool Has(string name, string program) => rules.GetType().InvokeMember("Item", BindingFlags.InvokeMethod, null, rules, [name]) is { } rule
+                    && string.Equals((string?)Get(rule, "ApplicationName"), program, StringComparison.OrdinalIgnoreCase);
+                isAllowed = Has(PageRule, Myself) && Has(PictureRule, Exe);
             }
             catch (Exception ex) when (ex is TargetInvocationException or COMException or IOException or UnauthorizedAccessException) { } // there is no such rule
             return isAllowed;
@@ -152,12 +165,17 @@ internal static class PhonePlay
 
     private static object? Get(object from, string name) => from.GetType().InvokeMember(name, BindingFlags.GetProperty, null, from, null);
 
-    /// <summary>Let devices in the same home network reach it, and nobody else. Needs administrator rights.</summary>
+    private static string Myself => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FarmLink.exe");
+
+    /// <summary>Let devices in the same home network open the page. The picture's ports are only open during a game and only answer the phone that opened the page. Needs administrator rights.</summary>
     public static int Allow()
     {
-        Firewall($"delete rule name=\"{RuleName}\"");
-        Firewall($"delete rule name=all program=\"{Exe}\""); // Windows adds a rule that blocks it if somebody once said no
-        return Firewall($"add rule name=\"{RuleName}\" dir=in action=allow program=\"{Exe}\" profile=any remoteip=localsubnet");
+        foreach (string name in new[] { PageRule, PictureRule })
+            Firewall($"delete rule name=\"{name}\"");
+        foreach (string program in new[] { Myself, Exe })
+            Firewall($"delete rule name=all program=\"{program}\""); // Windows adds a rule that blocks it if somebody once said no
+        return Firewall($"add rule name=\"{PageRule}\" dir=in action=allow program=\"{Myself}\" protocol=tcp profile=any remoteip=localsubnet")
+            + Firewall($"add rule name=\"{PictureRule}\" dir=in action=allow program=\"{Exe}\" protocol=udp profile=any");
     }
 
     private static int Firewall(string what)
@@ -169,34 +187,30 @@ internal static class PhonePlay
 
     // ----- running it
 
-    /// <summary>Start it if it isn't running. Windows ends it together with this program, even after a crash.</summary>
-    public static void Start()
+    /// <summary>Start it if it isn't running, and again when its settings have to change, but not while somebody plays. Windows ends it together with this program, even after a crash.</summary>
+    public static void Start(bool friendPlays)
     {
+        string wanted = WantedSettings();
         if (IsRunning)
-            return;
-        if (server != null && sinceStart.Elapsed < TimeSpan.FromSeconds(30)) // don't start it over and over
-            throw new InvalidOperationException($"Moonlight Web closed right away. Maybe another program uses port {Port}.\n\nYou can choose another one at \"bind_address\" in this file, then open FarmLink again:\n{Settings}");
-        foreach (Process old in Process.GetProcessesByName("web-server").Where(IsOurs)) // left over from a FarmLink that was replaced while it was open
         {
-            old.Kill();
-            old.WaitForExit();
+            if (friendPlays || wanted == current)
+                return;
+            server!.Kill();
+            server.WaitForExit();
         }
+        else if (server != null && sinceStart.Elapsed < TimeSpan.FromSeconds(30)) // don't start it over and over
+            throw new InvalidOperationException($"Moonlight Web closed right away. {OtherPort(Port + 1)}");
+        Children.EndOld(Exe);
         WritePages();
+        Directory.CreateDirectory(Path.GetDirectoryName(Settings)!);
+        File.WriteAllText(Settings, wanted, NoMark);
+        current = wanted;
+        try { PhoneDoor.Open(Port, Port + 1, onlyThisPc: StreamSetup.IsTest); }
+        catch (System.Net.Sockets.SocketException) { throw new InvalidOperationException($"The phone's page can't open. {OtherPort(Port)}"); }
         server = Process.Start(new ProcessStartInfo(Exe) { WorkingDirectory = Folder, UseShellExecute = false, CreateNoWindow = true })!;
         sinceStart.Restart();
-        if (job == IntPtr.Zero)
-        {
-            job = CreateJobObject(IntPtr.Zero, null);
-            byte[] limits = new byte[IntPtr.Size == 8 ? 144 : 112]; // JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-            limits[17] = 0x20; // LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (0x2000)
-            SetInformationJobObject(job, 9, limits, limits.Length);
-        }
-        AssignProcessToJobObject(job, server.Handle);
+        Children.Add(server);
     }
 
-    private static bool IsOurs(Process process)
-    {
-        try { return string.Equals(process.MainModule?.FileName, Exe, StringComparison.OrdinalIgnoreCase); }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
-    }
+    private static string OtherPort(int port) => $"Maybe another program uses port {port}.\n\nYou can choose another one at \"bind_address\" in this file, then open FarmLink again:\n{Settings}";
 }

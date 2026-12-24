@@ -56,9 +56,12 @@ A phone works for this too: turn on Moonlight's on-screen controls or connect a 
 
 ## Ports for another house
 
-| Forward | Ports |
-|---|---|
-| TCP | 47984, 47989, 48010 |
-| UDP | 47998, 47999, 48000 |
+FarmLink opens them in the router while it is open (D-015). By hand it's the first two lines:
 
-Never forward 47990, Sunshine's settings page. In Windows Firewall these ports can be limited to the friend's home address.
+| What | Protocol | Ports |
+|---|---|---|
+| Sunshine | TCP | 47984, 47989, 48010 |
+| Sunshine | UDP | 47998, 47999, 48000 |
+| The picture for phones (D-016) | UDP | 48110 to 48112 |
+
+Never forward 47990, Sunshine's settings page, or 8087 and 8088, the phone's page.

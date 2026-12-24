@@ -1,8 +1,9 @@
 "use strict";
-/* Signs in to Moonlight Web on the PC, connects it with Sunshine once, and opens the game. */
+/* Connects this phone with Sunshine once, and opens the game. The invite link already let it in. */
 const $ = (id) => document.getElementById(id);
 const GAME = "Stardew Valley";
-const parts = ["wait", "login", "pair", "ready", "problem"];
+const parts = ["wait", "pair", "ready", "problem"];
+const isAtHome = location.protocol === "http:"; // the link for everywhere else is an https one
 const show = (id) => { for (const part of parts) $(part).hidden = part !== id; };
 
 const month = new Date().getMonth();
@@ -15,8 +16,9 @@ async function ask(path, { method = "GET", json } = {}) {
   let answer;
   try {
     answer = await fetch(`api${path}`, { method, credentials: "include", cache: "no-store", headers: json ? { "Content-Type": "application/json" } : {}, body: json && JSON.stringify(json) });
-  } catch { throw new Problem("The PC doesn't answer. Is FarmLink open there, and is this phone in the same Wi-Fi?"); }
-  if (answer.status === 401) { show("login"); throw null; }
+  } catch { throw new Problem(isAtHome ? "The PC doesn't answer. Is FarmLink open there, and is this phone in the same Wi-Fi?" : "The PC doesn't answer. Is FarmLink open there? After it was closed, you need a new link."); }
+  if (answer.status === 401 || answer.status === 403) throw new Problem("This invite is no longer valid. Ask your friend for a new one.");
+  if (answer.status >= 520 || answer.status === 502) throw new Problem("The PC doesn't answer. Is FarmLink open there? After it was closed, you need a new link.");
   if (!answer.ok) throw new Problem(path.startsWith("/host") || path.startsWith("/apps")
     ? "Sunshine doesn't answer on the PC. Open FarmLink there and look at step 1."
     : `The PC answered with an error (${answer.status}).`);
@@ -63,10 +65,9 @@ async function begin() {
     if (!game) throw new Problem(`Sunshine doesn't know ${GAME} yet. Click "Set up" in FarmLink on the PC.`);
     remember();
     $("go").href = `stream.html?hostId=${host.host_id}&appId=${game.app_id}`;
-    $("home-tip").hidden = Boolean(document.documentElement.requestFullscreen) || navigator.standalone === true;
+    $("home-tip").hidden = !isAtHome || Boolean(document.documentElement.requestFullscreen) || navigator.standalone === true;
     show("ready");
   } catch (error) {
-    if (error === null) return; // the login is showing
     $("why").textContent = error instanceof Problem ? error.message : `Something unexpected happened: ${error?.message ?? error}`;
     show("problem");
   }
@@ -83,14 +84,5 @@ function remember() {
   } catch { /* private window */ }
 }
 
-$("login").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.target, wrong = form.querySelector(".wrong");
-  wrong.textContent = "";
-  try {
-    const answer = await fetch("api/login", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name.value.trim(), password: form.password.value }) });
-    if (answer.ok) { form.password.value = ""; begin(); } else wrong.textContent = "That name and password don't belong together.";
-  } catch { wrong.textContent = "The PC doesn't answer."; }
-});
 $("again").addEventListener("click", begin);
 begin();

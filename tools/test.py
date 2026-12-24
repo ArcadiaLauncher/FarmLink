@@ -18,6 +18,8 @@ import statistics
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +30,7 @@ import sound
 import stream
 from common import GAME, ROOT, avoid_faulty_processors, build
 from phone import Phone
+from router import OUTSIDE, TestRouter
 from game import LOGS, RUN, Copy, host_settings, is_running, only_one_script, prepare, stop_all, wait_until_closed
 
 STREAM, SERIES_X = "045E:028E", "045E:0B12"  # the streaming program's controller, and one of the host's own
@@ -665,9 +668,8 @@ def test_phone():
     check("a wrong or damaged file is refused", "right file" in message and not (home / "phone").exists(), message)
     check("the right file is added", subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60).returncode == 0)
     settings = home / "phone" / "server" / "config.json"
-    normal = json.loads(settings.read_text("utf-8"))
-    check("it asks no server on the internet", normal["webrtc"]["ice_servers"] == [])
-    settings.write_text(settings.read_text("utf-8").replace("0.0.0.0:8087", "127.0.0.1:8091").replace("47989", str(stream.PORT)), "utf-8")  # only for this PC, and the test's Sunshine
+    settings.parent.mkdir()
+    settings.write_text(f'{{"bind_address": "127.0.0.1:8092", "default_http_port": {stream.PORT}}}')  # another port, and the test's Sunshine
 
     def answers():
         try:
@@ -676,27 +678,19 @@ def test_phone():
         except OSError:
             return False
 
-    def soon(what, seconds=10):
-        end = time.monotonic() + seconds
-        while not (found := what()) and time.monotonic() < end:
-            time.sleep(0.1)
-        return found
-
     host, friend = ready()
     window = sunshine = phone = None
     farmlink = subprocess.Popen([str(app), "app", f"--folder={config}"])
     try:
         window = app_window(farmlink)
         check("it starts together with the app", soon(answers))
+        check("it asks no server on the internet", json.loads(settings.read_text("utf-8"))["webrtc"]["ice_servers"] == [])
         sunshine = stream.TestStream(place / "stream")
         for copy in (host, friend):
             copy.ask("unplug")
         phone = Phone()
         page = "http://phone.test:8091/"  # an ordinary address, because browsers allow more on 127.0.0.1 than a real phone gets
-        phone.open(page)
-        phone.wait("!$('login').hidden")
-        name, word = "tester", secrets.token_hex(8)
-        phone.run(f"(() => {{ const form = $('login'); form.name.value = '{name}'; form.password.value = '{word}'; form.requestSubmit(); }})()")
+        phone.open(page + "j/" + (home / "phone" / "server" / "invite-key.txt").read_text())
         phone.wait("!$('pair').hidden", 30)
         pin = phone.wait("/^\\d{4}$/.test($('pin').textContent) && $('pin').textContent")
         check("the PC lists the phone under the name on the page", sunshine.type_pin(pin) == "farmlink")
@@ -794,6 +788,268 @@ def test_phone():
             sunshine.close()
         for copy in (host, friend):
             copy.ask("plug", STREAM)
+
+
+def soon(what, seconds=10):
+    end = time.monotonic() + seconds
+    while not (found := what()) and time.monotonic() < end:
+        time.sleep(0.1)
+    return found
+
+
+def ask_page(address, method="GET", body=None, **headers):
+    """Ask a web page like a browser that doesn't follow anything. Returns the answer's number, its lines and its text."""
+    request = urllib.request.Request(address, data=body, method=method, headers={name.replace("_", "-"): value for name, value in headers.items()})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return answer.status, answer.headers, answer.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as answer:
+        return answer.code, answer.headers, answer.read().decode("utf-8", "replace")
+
+
+def windows_of(process):
+    """All open windows of a program, and the buttons in them by their text."""
+    user, found = ctypes.WinDLL("user32"), {}
+    kind = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def name(window):
+        text = ctypes.create_unicode_buffer(200)
+        user.GetWindowTextW(ctypes.c_void_p(window), text, 200)
+        return text.value
+
+    def each(window, _):
+        owner = ctypes.c_ulong()
+        user.GetWindowThreadProcessId(ctypes.c_void_p(window), ctypes.byref(owner))
+        if owner.value == process.pid and user.IsWindowVisible(ctypes.c_void_p(window)):
+            buttons = {}
+            user.EnumChildWindows(ctypes.c_void_p(window), kind(lambda child, _: buttons.setdefault(name(child), child) and True), None)
+            found[name(window)] = SimpleNamespace(id=window, buttons=buttons)
+        return True
+
+    user.EnumWindows(kind(each), None)
+    return found
+
+
+def click(button):
+    ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(button), 0xF5, None, None)  # BM_CLICK
+
+
+def is_hidden_from_pictures(window):
+    where = ctypes.c_ulong()
+    ctypes.WinDLL("user32").GetWindowDisplayAffinity(ctypes.c_void_p(window), ctypes.byref(where))
+    return where.value == 0x11
+
+
+def test_outside():
+    """A friend in another house: ports in a pretend router, the guard in front of the phone's page, and no address on the screen."""
+    place = RUN / "outside"
+    shutil.rmtree(place, ignore_errors=True)
+    home, config = place / "Mods" / "FarmLink", place / "sunshine"
+    home.mkdir(parents=True)
+    config.mkdir()
+    app, switch = home / "FarmLink.exe", home / "friends-from-outside.txt"
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    (home / "game-stays-closed.txt").touch()
+    listed = [{"device_id": f"{{screen-{n}}}", "display_name": f"DISPLAY{n}", "info": {"primary": n == 1}} for n in (1, 2)]
+    (config / "sunshine.log").write_text("[time]: Info: Currently available display devices:\n" + json.dumps(listed, indent=2) + "\n[time]: Info: more\n")
+    subprocess.run([str(app), "setup", f"--folder={config}"], timeout=90)
+    (config / "sunshine_state.json").write_text('{"username": "tester", "password": "x", "salt": "x", "root": {"named_devices": []}}')
+    here = socket.gethostbyname_ex(socket.gethostname())[2]
+    close = lambda window: ctypes.WinDLL("user32").PostMessageW(ctypes.c_void_p(window), 0x10, None, None)
+    xbox = {("TCP", 47984), ("TCP", 47989), ("TCP", 48010), ("UDP", 47998), ("UDP", 47999), ("UDP", 48000)}
+    phones = {("UDP", 48110), ("UDP", 48111), ("UDP", 48112)}
+
+    def opened(router):
+        process = subprocess.Popen([str(app), "app", f"--folder={config}", f"--router={router.address}"])
+        return process, app_window(process)
+
+    router = TestRouter()
+    process, window = opened(router)
+    try:
+        time.sleep(4)
+        check("looking at the router changes nothing", router.changes == [], router.changes)
+        switch.touch()
+        check("turned on, the ports for an Xbox lead to this PC", soon(lambda: set(router.ports) == xbox) and {entry["NewInternalClient"] for entry in router.ports.values()} <= set(here), sorted(router.ports))
+        check("they close by themselves after a crash", {entry["NewLeaseDuration"] for entry in router.ports.values()} == {"600"})
+        switch.unlink()
+        check("turned off, they close, also in a router that refuses the usual way", soon(lambda: not router.ports))
+        switch.touch()
+        soon(lambda: set(router.ports) == xbox)
+        close(window)
+        check("closing FarmLink closes them too", process.wait(10) == 0 and not router.ports, sorted(router.ports))
+
+        router.ports[("TCP", 47984)] = other = {"NewInternalClient": "192.0.2.50", "NewPortMappingDescription": "somebody else", "NewLeaseDuration": "0"}
+        process, window = opened(router)
+        soon(lambda: ("UDP", 48000) in router.ports)
+        close(window)
+        process.wait(10)
+        check("a port of another device stays as it is", router.ports == {("TCP", 47984): other}, sorted(router.ports))
+    finally:
+        process.kill()
+        router.close()
+
+    package = ROOT / "downloads" / "moonlight-web-x86_64-pc-windows-gnu.zip"
+    if not package.exists():
+        print(f"  left out: the phone's page needs {package.relative_to(ROOT)}")
+        return
+    subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60)
+    settings = home / "phone" / "server" / "config.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text(f'{{"bind_address": "127.0.0.1:8092", "default_http_port": {stream.PORT}}}')
+    router = TestRouter()
+    process, window = opened(router)
+    try:
+        page, inside = "http://127.0.0.1:8091", "http://127.0.0.1:8092"
+        check("with the phone's page, its ports open too", soon(lambda: set(router.ports) == xbox | phones, 15), sorted(router.ports))
+        answers = lambda: json.loads(settings.read_text("utf-8")).get("webrtc", {}).get("nat_1to1")
+        check("the picture's way from outside is known", soon(lambda: answers() == {"ips": [OUTSIDE], "ice_candidate_type": "srflx"}, 15), answers())
+        time.sleep(1)
+        key = (home / "phone" / "server" / "invite-key.txt").read_text()
+        check("nobody gets in without the link", [ask_page(page + path)[0] for path in ("/", "/stream.html", "/api/hosts", "/j/", "/j/" + "a" * 20, "/j/" + key[:-1])] == [403, 403, 403, 404, 404, 404])
+        number, lines, text = ask_page(f"{page}/j/{key}")
+        cookie = lines["Set-Cookie"]
+        check("the link opens FarmLink's page", number == 200 and "The farm is ready!" in text)
+        check("the key is safe in the browser", all(word in cookie for word in ("HttpOnly", "SameSite=Strict")) and "Secure" not in cookie and "Secure" in ask_page(f"{page}/j/{key}", X_Forwarded_Proto="https")[1]["Set-Cookie"])
+        cookie = cookie.split(";")[0]
+        check("with it, the friend can play", [ask_page(page + path, Cookie=cookie)[0] for path in ("/", "/stream.html", "/api/authenticate", "/api/role", "/api/settings/permissions")] == [200] * 5)
+        closed = [("GET", "/admin.html"), ("GET", "/ADMIN.html"), ("GET", "/api/users"), ("POST", "/api/login"), ("POST", "/api/user"), ("PATCH", "/api/host"), ("DELETE", "/api/host"), ("GET", "/api/../admin.html"), ("GET", "/%61dmin.html"), ("GET", "/api//users")]
+        found = [ask_page(page + path, method, Cookie=cookie)[0] for method, path in closed]
+        check("but not change anything", found == [404] * len(closed), found)
+        other = json.dumps({"address": "192.0.2.9", "http_port": None}, separators=(",", ":")).encode()
+        check("and not look at other devices in the house", ask_page(page + "/api/host", "POST", other, Cookie=cookie, Content_Type="application/json")[0] == 403)
+        secret = json.loads(settings.read_text("utf-8"))["web_server"]["forwarded_header"]["username_header"]
+        check("the page behind it doesn't answer without the guard", ask_page(inside + "/api/hosts")[0] == 401 and ask_page(inside + "/api/hosts", X_Forwarded_User="friend")[0] == 401)
+        ask_page(page + "/api/authenticate", Cookie=cookie, **{secret: "somebody"})
+        check("nobody can pretend to be somebody else", "somebody" not in (home / "phone" / "server" / "data.json").read_text("utf-8"))
+
+        def slow():
+            with socket.create_connection(("127.0.0.1", 8091), 15) as line:
+                line.sendall(b"GET / HTTP/1.1\r\n")
+                begun = time.monotonic()
+                line.recv(1)
+                return time.monotonic() - begun
+
+        check("a visitor who says nothing is sent away", 8 < slow() < 13)
+
+        def answers_to_two(first, more):
+            with socket.create_connection(("127.0.0.1", 8091), 8) as line:
+                line.settimeout(3)
+                line.sendall(f"GET {first} HTTP/1.1\r\nHost: a\r\nCookie: {cookie}\r\n{more}\r\n".encode())
+                if "Wait" in more:
+                    time.sleep(0.5)
+                said = b""
+                try:
+                    line.sendall(b"POST /api/login HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\n{}")
+                    while more := line.recv(65536):
+                        said += more
+                except OSError:
+                    pass
+                return said.count(b"HTTP/1.1 ")
+
+        upgrade = "Upgrade: websocket\r\nConnection: keep-alive, Upgrade\r\n"
+        found = [answers_to_two(first, more) for first in ("/api/hosts", "/api/host/stream/web_socket") for more in ("", upgrade, upgrade + "Wait: 1\r\n")]
+        check("a second question behind an allowed one gets no answer", max(found) == 1, found)
+
+        everything = lambda: windows_of(process)
+        check("the address is hidden", soon(lambda: "Show" in everything()["FarmLink (test)"].buttons) and not is_hidden_from_pictures(window))
+        click(everything()["FarmLink (test)"].buttons["Show"])
+        check("while it shows, screenshots and streams don't get the window", soon(lambda: is_hidden_from_pictures(window), 5))
+        click(everything()["FarmLink (test)"].buttons["Show code"])
+        code = soon(lambda: everything().get("Play on a phone"))
+        check("they never get the window with the phone's code", soon(lambda: is_hidden_from_pictures(code.id), 5))
+        close(code.id)
+        soon(lambda: "Play on a phone" not in everything())
+        click(everything()["FarmLink (test)"].buttons["Invite"])
+        invite = soon(lambda: everything().get("Invite a friend"))
+        check("an Xbox gets a button instead of an address", bool(invite) and "Copy address" in invite.buttons and not any(OUTSIDE in name for name in invite.buttons), list(invite.buttons))
+        close(invite.id)
+        soon(lambda: "Invite a friend" not in everything())
+        check("later, screenshots work again", soon(lambda: not is_hidden_from_pictures(window), 25))
+        close(window)
+        check("closing FarmLink closes everything", process.wait(10) == 0 and not router.ports, sorted(router.ports))
+    finally:
+        process.kill()
+        router.close()
+
+    for name, router in (("a router that refuses", TestRouter(refuses=True)), ("an address shared with other homes", TestRouter(outside="100.64.3.2"))):
+        process, window = opened(router)
+        try:
+            time.sleep(3)
+            click(windows_of(process)["FarmLink (test)"].buttons["Invite"])
+            check(f"with {name}, FarmLink shows the way to the steps", soon(lambda: "Show me how" in getattr(windows_of(process).get("Invite a friend"), "buttons", {}), 12) and not router.ports)
+        finally:
+            process.kill()
+            router.close()
+
+
+def test_link():
+    """The invite link over the real internet, to a second Sunshine: straight to the PC, and through Cloudflare if that is blocked."""
+    package, tunnel = (ROOT / "downloads" / name for name in ("moonlight-web-x86_64-pc-windows-gnu.zip", "cloudflared-windows-amd64.exe"))
+    if not package.exists() or not tunnel.exists() or not (stream.HOME / "sunshine.exe").exists():
+        print("  left out: needs Sunshine and the files in downloads")
+        return
+    place = RUN / "link"
+    shutil.rmtree(place, ignore_errors=True)
+    home, config = place / "Mods" / "FarmLink", place / "sunshine"
+    home.mkdir(parents=True)
+    config.mkdir()
+    app = home / "FarmLink.exe"
+    shutil.copy(build("FarmLink.Starter") / "FarmLink.exe", app)
+    for switch in ("game-stays-closed.txt", "friends-from-outside.txt"):
+        (home / switch).touch()
+    subprocess.run([str(app), "add-phone", f"--zip={package}"], timeout=60)
+    shutil.copy(tunnel, home / "phone" / "cloudflared.exe")
+    server = home / "phone" / "server"
+    server.mkdir()
+    (server / "config.json").write_text(f'{{"bind_address": "127.0.0.1:8092", "default_http_port": {stream.PORT}}}')
+    router, log = TestRouter(), place / "stream" / "sunshine.log"
+    process = sunshine = phone = None
+    listen = """const real = RTCPeerConnection.prototype.setRemoteDescription, Line = WebSocket;
+        RTCPeerConnection.prototype.setRemoteDescription = function (answer) { window.ways = answer.sdp.match(/^a=candidate.*$/gm); return real.call(this, answer); };
+        window.WebSocket = class extends Line { constructor(...all) { super(...all); window.slowWay = true; } };"""
+    try:
+        process = subprocess.Popen([str(app), "app", f"--folder={config}", f"--router={router.address}"], env={**os.environ, "FARMLINK_TEST_LINK": str(place / "link.txt")})
+        app_window(process)
+        sunshine = stream.TestStream(place / "stream")
+        check("the link is ready", soon((place / "link.txt").exists, 40))
+        link = (place / "link.txt").read_text()
+        check("it's an encrypted one without an address", link.startswith("https://") and link.split("/")[2].endswith(".trycloudflare.com") and not any(part.isdigit() for part in link.split("/")[2].split(".")))
+        for blocked in (False, True):
+            phone = Phone(*["--webrtc-ip-handling-policy=disable_non_proxied_udp"] * blocked)  # a network that only lets web pages through
+            phone.ask("Page.addScriptToEvaluateOnNewDocument", source=listen)
+            for _ in range(10):
+                try:
+                    phone.open(link)
+                    phone.wait("typeof show === 'function'", 5)
+                    break
+                except TimeoutError:
+                    time.sleep(1)  # the internet doesn't know a new link everywhere right away
+            phone.wait("!$('pair').hidden || !$('ready').hidden", 30)
+            if not blocked:
+                sunshine.type_pin(phone.wait("/^\\d{4}$/.test($('pin').textContent) && $('pin').textContent"))
+            else:
+                check("the PIN is only needed once", phone.run("$('pair').hidden"))
+            phone.wait("!$('ready').hidden", 20)
+            phone.run("$('go').click()")
+            begun = time.monotonic()
+            size = phone.wait("(() => { const video = document.querySelector('.video-stream'); return video?.videoWidth > 300 && [video.videoWidth, video.videoHeight]; })()", 45)
+            check("the picture comes through Cloudflare if nothing else works" if blocked else "the picture comes straight from the PC", size == [1920, 1080] and bool(phone.run("window.slowWay")) == blocked, f"{size} after {time.monotonic() - begun:.1f} s, page: {bool(phone.run('window.slowWay'))}")
+            if not blocked:
+                ways = phone.run("window.ways")
+                check("the PC offers its outside address with an open port", any(f" {OUTSIDE} {port} " in way for way in ways for port in (48110, 48111, 48112)))
+            ended = log.read_text("utf-8", "replace").count("CLIENT DISCONNECTED")
+            phone.open("about:blank")
+            check("and it ends with the page", soon(lambda: log.read_text("utf-8", "replace").count("CLIENT DISCONNECTED") > ended, 6))
+            phone.close()
+            phone = None
+    finally:
+        if phone:
+            phone.close()
+        if process:
+            process.kill()
+        if sunshine:
+            sunshine.close()
+        router.close()
 
 
 def test_app():

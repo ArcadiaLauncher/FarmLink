@@ -3,6 +3,16 @@ Format: Keep a Changelog 1.1.0. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+### Added
+- Your friend can play from another house, on an Xbox or on a phone. One click turns it on, and "Invite" copies what to send. FarmLink opens the way in the router by itself while it is open, and closes it again. Only if a router doesn't allow that, FarmLink shows the steps to do it by hand.
+- An invite link for phones that works everywhere and doesn't contain your address. It needs one more free download, Cloudflare's tunnel program.
+- Your address stays out of screenshots and streams: FarmLink hides it, and a window that shows it is left out of every recording.
+### Changed
+- A phone doesn't need a name and a password any more. The code or the link lets it in. A phone that was connected before needs the PIN once more.
+- After the update, click "Allow" once more at "Play on a phone".
+- On the website, the steps for the router moved to the end of the help.
+
 ## [0.5.0] - 2026-12-23
 ### Added
 - Your friend can play on a phone, in its browser: a joystick where the thumb lands, big buttons for tools, talking, crafting and the menu, and aiming by dragging. Size, place and see-through can be changed.

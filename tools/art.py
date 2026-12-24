@@ -676,7 +676,7 @@ def main():
         people = (("farmer1", 314, 53), ("farmer2", 336, 53), ("chicken", 359, 54))
         save(everybody(picture.crop((left, top, left + 368, top + tall)), pictures, left, top, people), APP / f"farm-{season}.png")
     save(farms["spring"][1].crop((left, top, left + 368, top + tall)), APP / "farm-lit.png")
-    for name in ("logo", "slot", "frame", "note", "tick", "home", "screens", "router", "key", "pad", "phone", *(f"{kind}-{season}" for kind in ("soil", "edge") for season in farms)):
+    for name in ("logo", "slot", "frame", "note", "tick", "home", "screens", "router", "key", "pad", "phone", "letter", *(f"{kind}-{season}" for kind in ("soil", "edge") for season in farms)):
         save(pictures[name], APP / f"{name}.png")
 
     for name, picture in touch.pictures(new, rgb, grid).items():

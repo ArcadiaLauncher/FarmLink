@@ -83,4 +83,22 @@ Numbered, never renumbered. Don't delete; mark as superseded.
 **Status:** accepted
 **Context:** On a phone, Moonlight's app only offers its own touch controls, which are made for no game in particular. They can't be replaced from outside. Drawing buttons in the game doesn't help either: the app turns all fingers into one mouse pointer, and Sunshine ignores the mouse so that nobody can move the host's.
 **Decision:** The phone opens a page from Moonlight Web, a separate free program that streams from Sunshine to a browser. FarmLink adds its own start page and touch controls, which pretend to be a controller. FarmLink runs it, and everybody downloads it from its own page.
-**Consequences:** No app on the phone, and D-003 stays true: a phone is just another streamed controller. The controls depend on one version of Moonlight Web, so FarmLink checks the file's fingerprint and accepts no other. The page has no encryption, so the firewall rule only lets in the home network. Playing from another house on a phone would need a certificate and more ports.
+**Consequences:** No app on the phone, and D-003 stays true: a phone is just another streamed controller. The controls depend on one version of Moonlight Web, so FarmLink checks the file's fingerprint and accepts no other. The page has no encryption, so the firewall rule only lets in the home network. D-016 is the way for everywhere else.
+
+## D-015: FarmLink opens the router's ports itself (2026-12-23)
+**Status:** accepted
+**Context:** Forwarding ports by hand was the hardest step of all. Sunshine can ask the router too (`upnp`), but then the ports are open whenever the PC is on, and nobody notices when it fails.
+**Decision:** The app asks the router over UPnP, only after "Turn on" and only while it is open, for 10 minutes at a time. Looking at the router changes nothing, and the app only mentions it if it doesn't help. A port that belongs to another device or that somebody opened by hand stays as it is.
+**Consequences:** No router page for most homes. It can't work with a second router or an address that the provider shares between homes; then the app leads to the steps on the website. A real router refused `DeletePortMapping`, so there are three ways to close a port (`Router.cs`), and `tools/router.py` behaves like that one.
+
+## D-016: An invite link through Cloudflare, with a guard in front of the page (2026-12-23)
+**Status:** accepted
+**Context:** A phone's browser needs https for a page on the internet. A certificate for a home address would put that address into public lists, and the link would show it.
+**Decision:** `cloudflared` makes a "quick tunnel" without an account. `PhoneDoor` listens in front of Moonlight Web, which only answers this PC now. It lets in whoever has the key from the link, and only to what playing needs. Moonlight Web gets everybody as the user "friend", so there is no password.
+**Consequences:** The link is new each time, and Cloudflare promises no uptime for it. WebRTC uses the ports 48110 to 48112 with the outside address, and Moonlight Web's own way over the page (slower) if that fails. FarmLink checks the program's fingerprint, so a new version of it needs a new release.
+
+## D-017: Addresses are copied, not shown (2026-12-23)
+**Status:** accepted
+**Context:** People stream or share their screen while they set this up. A switch for a streamer mode is easily forgotten.
+**Decision:** There is no switch. The internet address is never on the screen, only in the clipboard. Windows with the home address or the phone's code are left out of every screenshot and recording (`WDA_EXCLUDEFROMCAPTURE`).
+**Consequences:** On Windows before version 2004 this doesn't work, so the app asks first. Whoever helps over a shared screen can't see these windows either.

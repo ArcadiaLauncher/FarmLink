@@ -17,11 +17,11 @@ EDGE = [Path(os.environ[name]) / "Microsoft/Edge/Application/msedge.exe" for nam
 
 
 class Phone:
-    def __init__(self, port=9333, width=844, height=390):
+    def __init__(self, *switches, port=9333, width=844, height=390):
         self.folder, self.numbers, self.fingers = tempfile.mkdtemp(prefix="farmlink-phone-"), itertools.count(1), {}
         edge = next((path for path in EDGE if path.exists()), None) or exit("Microsoft Edge isn't installed.")
         self.process = subprocess.Popen([edge, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={self.folder}", "--no-first-run", "--mute-audio",
-                                         "--autoplay-policy=no-user-gesture-required", "--host-resolver-rules=MAP phone.test 127.0.0.1", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                         "--autoplay-policy=no-user-gesture-required", "--host-resolver-rules=MAP phone.test 127.0.0.1", *switches, "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(100):
             try:
                 page = next(tab for tab in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json")) if tab["type"] == "page")

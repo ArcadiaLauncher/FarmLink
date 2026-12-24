@@ -3,10 +3,10 @@ using System.Text;
 
 namespace FarmLink.Starter;
 
-/// <summary>A small QR code (version 2, 25 x 25, error correction L) for an address of up to 32 letters.</summary>
+/// <summary>A small QR code (version 3, 29 x 29, error correction L) for an address of up to 53 letters.</summary>
 internal static class QrCode
 {
-    private const int Size = 25, DataLength = 34, CheckLength = 10;
+    private const int Size = 29, DataLength = 55, CheckLength = 15;
 
     public static bool[,] Make(string text)
     {
@@ -30,9 +30,10 @@ internal static class QrCode
                 for (int x = -1; x <= 7; x++)
                     if (left + x is >= 0 and < Size && top + y is >= 0 and < Size)
                         Set(left + x, top + y, Math.Max(Math.Abs(x - 3), Math.Abs(y - 3)) is 3 or 0 or 1);
-        for (int y = 16; y <= 20; y++) // the small one
-            for (int x = 16; x <= 20; x++)
-                Set(x, y, Math.Max(Math.Abs(x - 18), Math.Abs(y - 18)) != 1);
+        const int Small = Size - 7; // the middle of the small one
+        for (int y = -2; y <= 2; y++)
+            for (int x = -2; x <= 2; x++)
+                Set(Small + x, Small + y, Math.Max(Math.Abs(x), Math.Abs(y)) != 1);
         for (int i = 8; i < Size - 8; i++)
         {
             Set(i, 6, i % 2 == 0);
